@@ -10,11 +10,21 @@ import (
 	"aulahub/api/internal/servico"
 )
 
-// cspFront libera o necessário para o front: fontes do Google e blob: para
-// pré-visualizar PDF/imagem dos anexos.
-const cspFront = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-	"font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; frame-src 'self' blob:; " +
-	"connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+// cspFront libera o necessário para o front: fontes do Google, blob: para
+// pré-visualizar PDF/imagem dos anexos e o VLibras (script, fontes, iframe do
+// avatar e APIs de tradução). Manter igual a deploy/nginx/comum.conf.
+const cspFront = "" +
+	"default-src 'self'; " +
+	"script-src 'self' https://vlibras.gov.br https://cdn.jsdelivr.net; " +
+	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; " +
+	"font-src 'self' https://fonts.gstatic.com https://vlibras.gov.br https://cdn.jsdelivr.net; " +
+	"img-src 'self' data: blob: https://vlibras.gov.br https://cdn.jsdelivr.net; " +
+	"frame-src 'self' blob: https://vlibras.gov.br https://*.vlibras.gov.br https://cdn.jsdelivr.net; " +
+	"connect-src 'self' https://vlibras.gov.br https://*.vlibras.gov.br https://cdn.jsdelivr.net; " +
+	"object-src 'none'; " +
+	"base-uri 'self'; " +
+	"form-action 'self'; " +
+	"frame-ancestors 'none'"
 
 // spa serve o front compilado (web/dist) com fallback para index.html, de modo
 // que rotas do React Router (/turmas/..., /sala/...) funcionem ao recarregar.

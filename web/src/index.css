@@ -43,3 +43,8 @@ h3 {
 :focus-visible {
   @apply outline-2 outline-offset-2 outline-brand-500;
 }
+
+/* VLibras: escondido na tela projetada do modo apresentação (cobriria o QR). */
+body[data-vlibras='oculto'] #vlibras-access-wrapper {
+  display: none;
+}

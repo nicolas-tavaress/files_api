@@ -54,6 +54,15 @@ docker compose --profile servidor up -d --build
 
 Antes de atualizar, faça backup de banco e arquivos com `./scripts/backup.sh` (ou `make backup`).
 
+## Acessibilidade em Libras
+
+Todas as telas têm o botão do [VLibras](https://vlibras.gov.br), a ferramenta gratuita do governo federal. Ele fica fixo à direita, no meio da tela. A pessoa clica no botão, seleciona um texto (título de disciplina, descrição de aula, informação de material, instrução do portal) e um avatar traduz para Libras. O uso é opcional.
+
+- Fica só na interface (`web/src/lib/vlibras.ts`), sem mudar a API nem o banco, como pede o plano do projeto.
+- A política de segurança (CSP) do nginx e da API libera apenas os domínios do VLibras (`vlibras.gov.br`, `*.vlibras.gov.br` e `cdn.jsdelivr.net`).
+- Na tela projetada do modo apresentação (`/apresentar`) o botão fica escondido para não cobrir o QR code. Quem entra pelo QR tem o botão no próprio celular.
+- Sem acesso aos servidores do VLibras, o portal funciona normalmente, só sem o botão.
+
 ## Desenvolvimento
 
 Requisitos: Go 1.27+ e Node 22+ (ou Bun).

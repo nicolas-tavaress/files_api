@@ -7,6 +7,7 @@ import { ApiError } from './api/errors'
 import { AuthProvider } from './auth/AuthProvider'
 import { ToastProvider } from './components/Toast'
 import './index.css'
+import { carregarVLibras } from './lib/vlibras'
 
 /** Sessão expirada ou sala encerrada: o AuthProvider escuta e volta para o login. */
 function aoErro(err: unknown) {
@@ -24,6 +25,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+carregarVLibras()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

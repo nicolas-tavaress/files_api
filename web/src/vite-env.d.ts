@@ -12,3 +12,8 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+interface Window {
+  /** VLibras Widget, carregado por src/lib/vlibras.ts. */
+  VLibras?: { Widget: new (rootPath?: string) => unknown }
+}
