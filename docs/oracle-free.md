@@ -36,7 +36,7 @@ sudo netfilter-persistent save
 curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker ubuntu && newgrp docker
 
-git clone <url-do-seu-repositório> aulahub && cd aulahub
+git clone https://github.com/nicolas-tavaress/files_api.git aulahub && cd aulahub
 # Troque os pontos do IP por hífens: 129.151.10.20 -> 129-151-10-20.sslip.io
 DOMINIO=129-151-10-20.sslip.io docker compose --profile servidor up -d --build
 ```
