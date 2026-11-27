@@ -6,21 +6,42 @@ Resultado: o AulaHub em `https://<seu-ip>.sslip.io`, com HTTPS, ligado 24h, com 
 
 > Sem cartão? Use o [túnel Cloudflare](../README.md#apresentar-com-link-público) num computador que fique ligado (casa, laboratório). Grátis e sem conta, mas o link muda a cada reinício.
 
-## 1. Criar a VM
+## 1. Criar a rede (VCN)
 
-1. Crie a conta em https://www.oracle.com/cloud/free/ e escolha uma região próxima (ex.: *Brazil East – São Paulo*). A região não muda depois.
-2. **Compute → Instances → Create instance**:
+O console mostra VCN, sub-rede, gateway e VNIC, mas não é preciso criar cada peça à mão: um assistente cria tudo de uma vez, sem custo.
+
+1. Crie a conta em https://www.oracle.com/cloud/free/ e escolha uma região próxima (ex.: *Brazil East – São Paulo*). A região não pode ser trocada depois.
+2. Menu ☰ → **Networking → Virtual cloud networks** → **Start VCN Wizard** → **Create VCN with Internet Connectivity** → *Start VCN Wizard*.
+3. Nome: `aulahub-vcn`. Deixe os blocos de IP padrão (VCN `10.0.0.0/16`, pública `10.0.0.0/24`, privada `10.0.1.0/24`) → **Next** → **Create**.
+   O assistente cria a VCN, uma sub-rede pública, uma privada, o Internet Gateway, o NAT Gateway, as tabelas de rota e as security lists.
+4. Abra a VCN → **Security Lists** → **Default Security List for aulahub-vcn** → **Add Ingress Rules**. Crie duas regras (use **+ Another Ingress Rule** para a segunda):
+
+   | Campo | Regra 1 | Regra 2 |
+   |---|---|---|
+   | Stateless | desmarcado | desmarcado |
+   | Source Type | CIDR | CIDR |
+   | Source CIDR | `0.0.0.0/0` | `0.0.0.0/0` |
+   | IP Protocol | TCP | TCP |
+   | Source Port Range | **vazio** (All) | **vazio** (All) |
+   | Destination Port Range | `80` | `443` |
+   | Description | HTTP | HTTPS |
+
+   *Source Port Range* é a porta do lado de quem acessa, que o navegador escolhe ao acaso: deixe vazio. *Destination Port Range* é a porta da VM onde o Caddy atende. A regra da porta 22 (SSH) já vem criada.
+
+## 2. Criar a VM
+
+1. **Compute → Instances → Create instance**:
    - Image: **Canonical Ubuntu 24.04**.
    - Shape: **Ampere (VM.Standard.A1.Flex)**, 1 OCPU e 6 GB de RAM (selo *Always Free-eligible*). Se faltar capacidade na região, tente de novo mais tarde ou use **VM.Standard.E2.1.Micro**.
-   - Networking: deixe criar a VCN padrão e marque **Assign a public IPv4 address**.
+   - **Networking / Primary VNIC**: *Select existing virtual cloud network* → `aulahub-vcn`; *Subnet* → **public subnet-aulahub-vcn** (a pública, não a privada); marque **Automatically assign public IPv4 address**.
    - SSH keys: baixe a chave privada (ou cole a sua pública).
-3. Anote o **IP público** da instância.
+2. A **VNIC** é a placa de rede da VM; a principal é criada junto com a instância. Na página da instância, confira em *Primary VNIC* o **Public IPv4 address** e anote o IP.
 
-## 2. Liberar as portas 80 e 443
+Se a VM ficou sem IP público, quase sempre foi escolhida a sub-rede privada: recrie a instância na sub-rede pública.
 
-1. Na instância: **Subnet → Security List padrão → Add Ingress Rules**:
-   - Source CIDR `0.0.0.0/0`, protocolo TCP, porta `80`.
-   - Source CIDR `0.0.0.0/0`, protocolo TCP, porta `443`.
+## 3. Liberar as portas dentro do Ubuntu
+
+1. As regras da security list (passo 1.4) liberam a rede da Oracle.
 2. A imagem Ubuntu da Oracle também bloqueia no firewall interno. Pelo SSH:
 
 ```bash
@@ -30,7 +51,7 @@ sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
 sudo netfilter-persistent save
 ```
 
-## 3. Instalar Docker e subir o AulaHub
+## 4. Instalar Docker e subir o AulaHub
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
@@ -51,7 +72,7 @@ Para não precisar repetir `DOMINIO`, crie um arquivo `.env` na pasta:
 DOMINIO=129-151-10-20.sslip.io
 ```
 
-## 4. Atualizar, backup e logs
+## 5. Atualizar, backup e logs
 
 ```bash
 cd aulahub
