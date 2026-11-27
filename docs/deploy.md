@@ -21,10 +21,10 @@ A VM não compila nada: só baixa as imagens prontas e reinicia os containers, o
 
    | Secret | Valor |
    |---|---|
-   | `VM_HOST` | IP público da VM, ex.: `134.65.19.192` |
+   | `VM_HOST` | IP público da VM, ex.: `134.65.231.254` |
    | `VM_USER` | `ubuntu` |
    | `VM_SSH_KEY` | conteúdo **inteiro** da chave privada de deploy, incluindo as linhas `-----BEGIN/END OPENSSH PRIVATE KEY-----` |
-   | `VM_DOMINIO` | o mesmo `DOMINIO` do `.env` da VM, ex.: `134-65-19-192.sslip.io` |
+   | `VM_DOMINIO` | o mesmo `DOMINIO` do `.env` da VM, ex.: `134-65-231-254.sslip.io` |
 
    Sem esses secrets, o job de deploy mostra um aviso e é pulado. O CI e as imagens funcionam mesmo assim.
 3. **Pacotes públicos no GHCR.** Depois do primeiro push, abra *github.com/nicolas-tavaress → Packages*. Em `aulahub-api` e em `aulahub-nginx`, vá em *Package settings → Change visibility → Public*. Assim a VM baixa as imagens sem precisar de login. Se o deploy falhar com `denied` ou `unauthorized` no `docker compose pull`, é esse passo que falta.
