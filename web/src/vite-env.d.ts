@@ -1,8 +1,6 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** 'http' (padrão) ou 'mock'. */
-  readonly VITE_API_MODE?: string
   /** Origem da API quando não usa o proxy do Vite (ex.: https://api.exemplo.edu). */
   readonly VITE_API_URL?: string
   /** Endereço público do front usado no QR (ex.: http://192.168.0.10:5173). */

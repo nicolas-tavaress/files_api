@@ -76,8 +76,6 @@ make dev        # API em :8080 + Vite em :5173 com proxy /api
 make test       # go vet, go test e typecheck do front
 ```
 
-Só o front, sem servidor (dados ficam no navegador): `cd web && VITE_API_MODE=mock bun run dev`.
-
 ### Variáveis do compose (`.env`)
 
 | Variável | Padrão | Para quê |

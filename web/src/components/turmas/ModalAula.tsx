@@ -10,10 +10,12 @@ import { erroGeral, errosDeCampo } from './erros'
 
 const CAMPOS = ['dataAula', 'numero', 'titulo', 'descricao']
 
-export function invalidarAulas(qc: ReturnType<typeof useQueryClient>, turmaId: string) {
-  qc.invalidateQueries({ queryKey: ['aulas', turmaId] })
+export function invalidarAulas(qc: ReturnType<typeof useQueryClient>, turmaId: string, materiaId: string) {
+  qc.invalidateQueries({ queryKey: ['aulas', materiaId] })
+  qc.invalidateQueries({ queryKey: ['materiais', materiaId] })
+  qc.invalidateQueries({ queryKey: ['materia', materiaId] })
+  qc.invalidateQueries({ queryKey: ['materias', turmaId] })
   qc.invalidateQueries({ queryKey: ['turma', turmaId] })
-  qc.invalidateQueries({ queryKey: ['materiais', turmaId] })
 }
 
 /** Cria (sem `aula`) ou edita uma aula. Monte com `key` para reiniciar o formulário. */
@@ -21,12 +23,14 @@ export function ModalAula({
   aberto,
   aoFechar,
   turmaId,
+  materiaId,
   aula,
   numeroSugerido,
 }: {
   aberto: boolean
   aoFechar: () => void
   turmaId: string
+  materiaId: string
   aula?: Aula
   numeroSugerido: number
 }) {
@@ -40,9 +44,9 @@ export function ModalAula({
   const [erroLocal, setErroLocal] = useState<Record<string, string>>({})
 
   const salvar = useMutation({
-    mutationFn: (input: AulaInput) => (aula ? api.aulas.atualizar(aula.id, input) : api.aulas.criar(turmaId, input)),
+    mutationFn: (input: AulaInput) => (aula ? api.aulas.atualizar(aula.id, input) : api.aulas.criar(materiaId, input)),
     onSuccess: () => {
-      invalidarAulas(qc, turmaId)
+      invalidarAulas(qc, turmaId, materiaId)
       avisar(aula ? 'Aula atualizada' : 'Aula criada')
       aoFechar()
     },

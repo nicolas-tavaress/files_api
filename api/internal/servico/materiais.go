@@ -66,7 +66,7 @@ func paraAnexos(lista []*store.Anexo) []Anexo {
 }
 
 func paraMaterial(m *store.Material, autor PessoaResumo, anexos []*store.Anexo) *Material {
-	return &Material{ID: m.ID, TurmaID: m.TurmaID, AulaID: m.AulaID, Tipo: m.Tipo, Titulo: m.Titulo, Descricao: m.Descricao,
+	return &Material{ID: m.ID, TurmaID: m.TurmaID, MateriaID: m.MateriaID, AulaID: m.AulaID, Tipo: m.Tipo, Titulo: m.Titulo, Descricao: m.Descricao,
 		LinkExterno: m.LinkExterno, Status: m.Status, PublicadoEm: m.PublicadoEm, Autor: autor, Anexos: paraAnexos(anexos),
 		CriadoEm: m.CriadoEm, AtualizadoEm: m.AtualizadoEm}
 }
@@ -85,7 +85,7 @@ func (s *Servico) carregarMaterial(tx *store.Tx, esp string, m *store.Material) 
 
 // ---------- validações ----------
 
-func validarMaterial(tx *store.Tx, esp, turmaID string, in MaterialInput) error {
+func validarMaterial(tx *store.Tx, esp, materiaID string, in MaterialInput) error {
 	titulo := strings.TrimSpace(in.Titulo)
 	if n := jsLen(titulo); n < 3 || n > 200 {
 		return Invalido("O título deve ter de 3 a 200 caracteres.", "titulo")
@@ -107,8 +107,8 @@ func validarMaterial(tx *store.Tx, esp, turmaID string, in MaterialInput) error 
 	}
 	if in.AulaID != "" {
 		aula, err := tx.AulaPorID(esp, in.AulaID)
-		if errors.Is(err, store.ErrNaoEncontrado) || (err == nil && aula.TurmaID != turmaID) {
-			return Invalido("Aula não pertence a esta turma.", "aulaId")
+		if errors.Is(err, store.ErrNaoEncontrado) || (err == nil && aula.MateriaID != materiaID) {
+			return Invalido("Aula não pertence a esta matéria.", "aulaId")
 		}
 		if err != nil {
 			return err
@@ -193,18 +193,18 @@ func (s *Servico) comArquivos(ctx context.Context, esp string, fn func(tx *store
 
 // ListarMateriais aplica filtros e busca (sem acento/caixa em título,
 // descrição e nomes de anexos); mais recentes primeiro.
-func (s *Servico) ListarMateriais(ctx context.Context, a *Ator, turmaID string, f FiltrosMaterial) ([]*Material, error) {
+func (s *Servico) ListarMateriais(ctx context.Context, a *Ator, materiaID string, f FiltrosMaterial) ([]*Material, error) {
 	out := []*Material{}
 	err := s.st.Tx(ctx, func(tx *store.Tx) error {
-		t, papel, err := s.turmaVisivel(tx, a, turmaID)
+		mt, papel, err := s.materiaVisivel(tx, a, materiaID)
 		if err != nil {
 			return err
 		}
-		mats, err := tx.MateriaisDaTurma(a.Espaco, t.ID)
+		mats, err := tx.MateriaisDaMateria(a.Espaco, mt.ID)
 		if err != nil {
 			return err
 		}
-		anexos, err := tx.AnexosDaTurma(a.Espaco, t.ID)
+		anexos, err := tx.AnexosDaMateria(a.Espaco, mt.ID)
 		if err != nil {
 			return err
 		}
@@ -264,14 +264,14 @@ func (s *Servico) ObterMaterial(ctx context.Context, a *Ator, id string) (*Mater
 }
 
 // CriarMaterial cria em RASCUNHO ou já publica (acao = PUBLICAR).
-func (s *Servico) CriarMaterial(ctx context.Context, a *Ator, turmaID string, in MaterialInput, acao string, lista []*arquivos.Recebido) (*Material, error) {
+func (s *Servico) CriarMaterial(ctx context.Context, a *Ator, materiaID string, in MaterialInput, acao string, lista []*arquivos.Recebido) (*Material, error) {
 	var out *Material
 	err := s.comArquivos(ctx, a.Espaco, func(tx *store.Tx, movidos *[]string) error {
-		t, err := s.turmaDoProfessor(tx, a, turmaID)
+		mt, err := s.materiaDoProfessor(tx, a, materiaID)
 		if err != nil {
 			return err
 		}
-		if err := validarMaterial(tx, a.Espaco, t.ID, in); err != nil {
+		if err := validarMaterial(tx, a.Espaco, mt.ID, in); err != nil {
 			return err
 		}
 		if err := validarArquivos(lista); err != nil {
@@ -281,7 +281,7 @@ func (s *Servico) CriarMaterial(ctx context.Context, a *Ator, turmaID string, in
 			return Invalido("Ação inválida.", "acao")
 		}
 		agora := s.agoraISO()
-		m := &store.Material{ID: ids.Novo(), Espaco: a.Espaco, TurmaID: t.ID, AulaID: in.AulaID, Tipo: in.Tipo,
+		m := &store.Material{ID: ids.Novo(), Espaco: a.Espaco, TurmaID: mt.TurmaID, MateriaID: mt.ID, AulaID: in.AulaID, Tipo: in.Tipo,
 			Titulo: strings.TrimSpace(in.Titulo), Descricao: strings.TrimSpace(in.Descricao), LinkExterno: strings.TrimSpace(in.LinkExterno),
 			Status: Rascunho, AutorID: a.Usuario.ID, CriadoEm: agora, AtualizadoEm: agora}
 		if acao == "PUBLICAR" {
@@ -310,7 +310,7 @@ func (s *Servico) AtualizarMaterial(ctx context.Context, a *Ator, id string, in 
 		if err != nil {
 			return err
 		}
-		if err := validarMaterial(tx, a.Espaco, m.TurmaID, in); err != nil {
+		if err := validarMaterial(tx, a.Espaco, m.MateriaID, in); err != nil {
 			return err
 		}
 		link := strings.TrimSpace(in.LinkExterno)

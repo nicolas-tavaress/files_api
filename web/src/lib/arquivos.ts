@@ -1,4 +1,4 @@
-// Regras de arquivo (seção 8 da doc). Usadas no cliente e no mock; o backend repete.
+// Regras de arquivo (seção 8 da doc). Usadas no cliente; o backend repete.
 
 const MB = 1024 * 1024
 

@@ -62,13 +62,19 @@ func Novo(svc *servico.Servico, disco *arquivos.Disco, cfg config.Config, log *s
 	rota("GET /turmas/{id}", auth(a.obterTurma))
 	rota("PUT /turmas/{id}", auth(a.atualizarTurma))
 
-	rota("GET /turmas/{id}/aulas", auth(a.listarAulas))
-	rota("POST /turmas/{id}/aulas", auth(a.criarAula))
+	rota("GET /turmas/{id}/materias", auth(a.listarMaterias))
+	rota("POST /turmas/{id}/materias", auth(a.criarMateria))
+	rota("GET /materias/{id}", auth(a.obterMateria))
+	rota("PUT /materias/{id}", auth(a.atualizarMateria))
+	rota("DELETE /materias/{id}", auth(a.excluirMateria))
+
+	rota("GET /materias/{id}/aulas", auth(a.listarAulas))
+	rota("POST /materias/{id}/aulas", auth(a.criarAula))
 	rota("PUT /aulas/{id}", auth(a.atualizarAula))
 	rota("DELETE /aulas/{id}", auth(a.excluirAula))
 
-	rota("GET /turmas/{id}/materiais", auth(a.listarMateriais))
-	rota("POST /turmas/{id}/materiais", auth(a.criarMaterial))
+	rota("GET /materias/{id}/materiais", auth(a.listarMateriais))
+	rota("POST /materias/{id}/materiais", auth(a.criarMaterial))
 	rota("GET /materiais/{id}", auth(a.obterMaterial))
 	rota("PUT /materiais/{id}", auth(a.atualizarMaterial))
 	rota("POST /materiais/{id}/publicar", auth(a.publicar))
@@ -237,6 +243,42 @@ func (a *API) entrarTurma(w http.ResponseWriter, r *http.Request, at *servico.At
 	a.responder(w, r, http.StatusOK, v, err)
 }
 
+// ---------- matérias ----------
+
+func (a *API) listarMaterias(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
+	v, err := a.svc.ListarMaterias(r.Context(), at, r.PathValue("id"))
+	a.responder(w, r, http.StatusOK, v, err)
+}
+
+func (a *API) criarMateria(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
+	var in servico.MateriaInput
+	if err := a.lerJSON(w, r, &in); err != nil {
+		a.responderErro(w, r, err)
+		return
+	}
+	v, err := a.svc.CriarMateria(r.Context(), at, r.PathValue("id"), in)
+	a.responder(w, r, http.StatusCreated, v, err)
+}
+
+func (a *API) obterMateria(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
+	v, err := a.svc.ObterMateria(r.Context(), at, r.PathValue("id"))
+	a.responder(w, r, http.StatusOK, v, err)
+}
+
+func (a *API) atualizarMateria(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
+	var in servico.MateriaInput
+	if err := a.lerJSON(w, r, &in); err != nil {
+		a.responderErro(w, r, err)
+		return
+	}
+	v, err := a.svc.AtualizarMateria(r.Context(), at, r.PathValue("id"), in)
+	a.responder(w, r, http.StatusOK, v, err)
+}
+
+func (a *API) excluirMateria(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
+	a.responder(w, r, http.StatusNoContent, nil, a.svc.ExcluirMateria(r.Context(), at, r.PathValue("id")))
+}
+
 // ---------- aulas ----------
 
 func (a *API) listarAulas(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
@@ -344,8 +386,8 @@ func (a *API) lerMultipart(w http.ResponseWriter, r *http.Request) (*envio, erro
 }
 
 func (a *API) criarMaterial(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
-	turmaID := r.PathValue("id")
-	if err := a.svc.ExigirProfessorDaTurma(r.Context(), at, turmaID); err != nil {
+	materiaID := r.PathValue("id")
+	if err := a.svc.ExigirProfessorDaMateria(r.Context(), at, materiaID); err != nil {
 		a.responderErro(w, r, err)
 		return
 	}
@@ -357,7 +399,7 @@ func (a *API) criarMaterial(w http.ResponseWriter, r *http.Request, at *servico.
 	defer e.descartar()
 	in := servico.MaterialInput{AulaID: e.campos["aulaId"], Tipo: e.campos["tipo"], Titulo: e.campos["titulo"],
 		Descricao: e.campos["descricao"], LinkExterno: e.campos["linkExterno"]}
-	v, err := a.svc.CriarMaterial(r.Context(), at, turmaID, in, e.campos["acao"], e.arquivos)
+	v, err := a.svc.CriarMaterial(r.Context(), at, materiaID, in, e.campos["acao"], e.arquivos)
 	a.responder(w, r, http.StatusCreated, v, err)
 }
 

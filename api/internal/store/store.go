@@ -46,8 +46,27 @@ func Abrir(caminho string) (*Store, error) {
 // Fechar fecha o banco.
 func (s *Store) Fechar() error { return s.db.Close() }
 
+// migrar aplica as migrações pendentes, cada uma numa transação.
+//
+// As migrações rodam numa conexão dedicada com foreign_keys desligado: é o
+// procedimento do SQLite para reconstruir tabelas (criar nova, copiar, DROP,
+// RENAME), já que com ele ligado o DROP TABLE dispara as ações ON DELETE e o
+// PRAGMA não muda dentro de uma transação. Antes do COMMIT, PRAGMA
+// foreign_key_check precisa voltar vazio; senão a migração é desfeita.
 func (s *Store) migrar() error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (versao TEXT PRIMARY KEY)`); err != nil {
+	ctx := context.Background()
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	// Religa antes de devolver a conexão ao pool (o defer roda antes do Close).
+	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+
+	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (versao TEXT PRIMARY KEY)`); err != nil {
 		return err
 	}
 	nomes, err := fs.Glob(migracoes, "migrations/*.sql")
@@ -57,7 +76,7 @@ func (s *Store) migrar() error {
 	sort.Strings(nomes)
 	for _, nome := range nomes {
 		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE versao = ?`, nome).Scan(&n); err != nil {
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE versao = ?`, nome).Scan(&n); err != nil {
 			return err
 		}
 		if n > 0 {
@@ -67,23 +86,40 @@ func (s *Store) migrar() error {
 		if err != nil {
 			return err
 		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(string(sqlTexto)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migração %s: %w", nome, err)
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (versao) VALUES (?)`, nome); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := aplicarMigracao(ctx, conn, nome, string(sqlTexto)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func aplicarMigracao(ctx context.Context, conn *sql.Conn, nome, sqlTexto string) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, sqlTexto); err != nil {
+		return fmt.Errorf("migração %s: %w", nome, err)
+	}
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return err
+	}
+	violada := rows.Next()
+	var tabela string
+	if violada {
+		var rowid, pai, fk any
+		rows.Scan(&tabela, &rowid, &pai, &fk)
+	}
+	rows.Close()
+	if violada {
+		return fmt.Errorf("migração %s: chave estrangeira inválida em %s", nome, tabela)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (versao) VALUES (?)`, nome); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Tx é uma transação; todos os métodos de consulta ficam nela.

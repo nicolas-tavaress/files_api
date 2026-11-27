@@ -6,6 +6,9 @@ import type {
   DownloadAnexo,
   FiltrosMaterial,
   Material,
+  Materia,
+  MateriaDetalhe,
+  MateriaInput,
   MaterialInput,
   Papel,
   SalaApresentacao,
@@ -15,14 +18,12 @@ import type {
   TurmaInput,
 } from './types'
 import { criarClienteHttp } from './http/httpClient'
-import { criarClienteMock } from './mock/mockClient'
 
 /**
  * Interface única de acesso a dados. As telas só falam com `api`.
- * Padrão: cliente HTTP da API em Go (`/api/v1`). Com VITE_API_MODE=mock, usa o
- * mock em localStorage + IndexedDB, útil para rodar o front sem servidor.
+ * Implementada pelo cliente HTTP da API em Go (`/api/v1`).
  *
- * Regras que o mock já aplica (e o backend deve aplicar):
+ * Regras que o backend aplica:
  * - Professor só vê/edita turmas em que leciona; aluno só vê turmas em que está.
  * - Sem vínculo com a turma → erro 404 (não 403).
  * - Aluno só recebe materiais PUBLICADO.
@@ -46,17 +47,25 @@ export interface ApiClient {
     atualizar(id: string, input: TurmaInput): Promise<Turma>
     entrarPorCodigo(codigo: string): Promise<Turma>
   }
+  materias: {
+    listar(turmaId: string): Promise<Materia[]>
+    obter(id: string): Promise<MateriaDetalhe>
+    criar(turmaId: string, input: MateriaInput): Promise<Materia>
+    atualizar(id: string, input: MateriaInput): Promise<Materia>
+    /** Só sem material publicado (409). Apaga aulas e materiais da matéria. */
+    excluir(id: string): Promise<void>
+  }
   aulas: {
-    listar(turmaId: string): Promise<Aula[]>
-    criar(turmaId: string, input: AulaInput): Promise<Aula>
+    listar(materiaId: string): Promise<Aula[]>
+    criar(materiaId: string, input: AulaInput): Promise<Aula>
     atualizar(id: string, input: AulaInput): Promise<Aula>
     /** Só permitido se a aula não tiver material publicado (409). */
     excluir(id: string): Promise<void>
   }
   materiais: {
-    listar(turmaId: string, filtros?: FiltrosMaterial): Promise<Material[]>
+    listar(materiaId: string, filtros?: FiltrosMaterial): Promise<Material[]>
     obter(id: string): Promise<Material>
-    criar(turmaId: string, input: CriarMaterialInput): Promise<Material>
+    criar(materiaId: string, input: CriarMaterialInput): Promise<Material>
     atualizar(id: string, input: MaterialInput): Promise<Material>
     /** RASCUNHO|ARQUIVADO → PUBLICADO. Exige anexo ou linkExterno (422). */
     publicar(id: string): Promise<Material>
@@ -76,9 +85,6 @@ export interface ApiClient {
   }
 }
 
-/** `VITE_API_MODE=mock` roda sem servidor (dados só neste navegador). */
-export const modoApi: 'http' | 'mock' = import.meta.env.VITE_API_MODE === 'mock' ? 'mock' : 'http'
-
-export const api: ApiClient = modoApi === 'mock' ? criarClienteMock() : criarClienteHttp()
+export const api: ApiClient = criarClienteHttp()
 
 export { ApiError } from './errors'

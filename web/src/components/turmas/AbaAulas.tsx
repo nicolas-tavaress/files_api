@@ -17,16 +17,18 @@ type EstadoModal = { tipo: 'nova' } | { tipo: 'editar'; aula: Aula } | { tipo: '
 
 export function AbaAulas({
   turmaId,
+  materiaId,
   podeEditar,
   aoAbrirAula,
 }: {
   turmaId: string
+  materiaId: string
   podeEditar: boolean
   aoAbrirAula: (aulaId: string) => void
 }) {
   const [modal, setModal] = useState<EstadoModal>(null)
   const [chave, setChave] = useState(0)
-  const aulas = useQuery({ queryKey: ['aulas', turmaId], queryFn: () => api.aulas.listar(turmaId) })
+  const aulas = useQuery({ queryKey: ['aulas', materiaId], queryFn: () => api.aulas.listar(materiaId) })
 
   const abrir = (m: NonNullable<EstadoModal>) => {
     setChave((k) => k + 1)
@@ -134,24 +136,35 @@ export function AbaAulas({
           aberto
           aoFechar={fechar}
           turmaId={turmaId}
+          materiaId={materiaId}
           aula={modal.tipo === 'editar' ? modal.aula : undefined}
           numeroSugerido={proximoNumero}
         />
       )}
       {podeEditar && modal?.tipo === 'excluir' && (
-        <ModalExcluirAula key={chave} aula={modal.aula} turmaId={turmaId} aoFechar={fechar} />
+        <ModalExcluirAula key={chave} aula={modal.aula} turmaId={turmaId} materiaId={materiaId} aoFechar={fechar} />
       )}
     </section>
   )
 }
 
-function ModalExcluirAula({ aula, turmaId, aoFechar }: { aula: Aula; turmaId: string; aoFechar: () => void }) {
+function ModalExcluirAula({
+  aula,
+  turmaId,
+  materiaId,
+  aoFechar,
+}: {
+  aula: Aula
+  turmaId: string
+  materiaId: string
+  aoFechar: () => void
+}) {
   const qc = useQueryClient()
   const avisar = useToast()
   const excluir = useMutation({
     mutationFn: () => api.aulas.excluir(aula.id),
     onSuccess: () => {
-      invalidarAulas(qc, turmaId)
+      invalidarAulas(qc, turmaId, materiaId)
       avisar(`${rotuloAula(aula.numero)} excluída`)
       aoFechar()
     },
@@ -184,7 +197,7 @@ function ModalExcluirAula({ aula, turmaId, aoFechar }: { aula: Aula; turmaId: st
           <strong className="text-ink-900">
             {rotuloAula(aula.numero)} · {aula.titulo}
           </strong>{' '}
-          será excluída. Materiais em rascunho ou arquivados ligados a ela continuam na turma, sem aula.
+          será excluída. Materiais em rascunho ou arquivados ligados a ela continuam na matéria, sem aula.
         </p>
         {excluir.error && <CaixaErro>{mensagemDeErro(excluir.error)}</CaixaErro>}
       </div>

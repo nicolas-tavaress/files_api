@@ -26,12 +26,14 @@ export function ModalNovoMaterial({
   aberto,
   aoFechar,
   turmaId,
+  materiaId,
   aulas,
   aulaInicial,
 }: {
   aberto: boolean
   aoFechar: () => void
   turmaId: string
+  materiaId: string
   aulas: Aula[]
   aulaInicial?: string
 }) {
@@ -53,9 +55,9 @@ export function ModalNovoMaterial({
 
   const criar = useMutation({
     mutationFn: (acao: 'RASCUNHO' | 'PUBLICAR') =>
-      api.materiais.criar(turmaId, { ...paraInput(valores), acao, arquivos }),
+      api.materiais.criar(materiaId, { ...paraInput(valores), acao, arquivos }),
     onSuccess: (m, acao) => {
-      invalidarMateriais(qc, turmaId)
+      invalidarMateriais(qc, turmaId, materiaId)
       qc.setQueryData(['material', m.id], m)
       avisar(acao === 'PUBLICAR' ? 'Material publicado para a turma.' : 'Rascunho salvo.')
       aoFechar()

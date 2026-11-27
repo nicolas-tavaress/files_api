@@ -46,12 +46,27 @@ Toda resposta leva `X-Correlation-Id`. As rotas autenticadas pedem `Authorizatio
 - `GET /salas/{token}`, `POST /salas/{token}/entrar`
 - `POST /salas/{token}/encerrar` (pede o header `X-Chave-Apresentador`)
 - `GET|POST /turmas`, `GET|PUT /turmas/{id}`, `POST /turmas/entrar`
-- `GET|POST /turmas/{id}/aulas`, `PUT|DELETE /aulas/{id}`
-- `GET /turmas/{id}/materiais?aulaId=&tipo=&status=&q=`
-- `POST /turmas/{id}/materiais`: multipart com os campos `aulaId`, `tipo`, `titulo`, `descricao`, `linkExterno` e `acao`, e N partes `arquivos`
+  - O corpo de `POST`/`PUT` é `{nome, periodo}`. A turma traz `totalMaterias` (número de matérias) e `totalMateriais` (materiais visíveis em todas as matérias).
+- `GET|POST /turmas/{id}/materias`: matérias da turma, em ordem de nome
+  - O corpo do `POST` é `{nome, descricao?}`. O nome tem de 2 a 120 caracteres e não pode repetir na turma, sem diferenciar maiúsculas de minúsculas (senão 409). A descrição vai até 2.000 caracteres. Só professores da turma podem criar.
+- `GET|PUT|DELETE /materias/{id}`: o `GET` devolve a matéria com a `turma` (`id`, `nome`, `periodo`)
+  - O `DELETE` devolve 409 se a matéria tiver material publicado. Sem publicado, ele apaga as aulas, os materiais e os anexos da matéria, no banco e no disco.
+- `GET|POST /materias/{id}/aulas`, `PUT|DELETE /aulas/{id}` (o número da aula é único por matéria)
+- `GET /materias/{id}/materiais?aulaId=&tipo=&status=&q=`
+- `POST /materias/{id}/materiais`: multipart com os campos `aulaId` (precisa ser uma aula da mesma matéria), `tipo`, `titulo`, `descricao`, `linkExterno` e `acao`, e N partes `arquivos`
 - `GET|PUT|DELETE /materiais/{id}`, `POST /materiais/{id}/publicar`, `POST /materiais/{id}/arquivar`
 - `POST /materiais/{id}/anexos` (multipart `arquivos`), `DELETE /materiais/{id}/anexos/{anexoId}`
 - `GET /anexos/{id}/download`
+
+## Turmas, matérias, aulas e materiais
+
+Uma turma tem nome e período e contém matérias. As aulas e os materiais pertencem a uma matéria e guardam também o `turmaId`.
+O acesso depende só do vínculo com a turma: os professores dela gerenciam todas as matérias e os alunos veem todas.
+Sem vínculo, a resposta é 404. Se um aluno tenta uma ação de professor, a resposta é 403.
+
+A migração `003_materias.sql` converte bancos antigos: cada turma ganha uma matéria com o nome da antiga `disciplina`, e as aulas e os materiais dela passam para essa matéria.
+O migrador roda cada migração numa conexão com `foreign_keys` desligado, porque é assim que o SQLite manda reconstruir tabelas.
+Antes do `COMMIT`, ele roda `PRAGMA foreign_key_check` e desfaz a migração se houver violação.
 
 ## Isolamento
 

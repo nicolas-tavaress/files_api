@@ -8,7 +8,7 @@ import { Botao, CaixaErro, Campo, Input } from '../ui'
 import { erroGeral, errosDeCampo } from './erros'
 
 const PERIODO_PADRAO = '2026.2'
-const CAMPOS = ['nome', 'disciplina', 'periodo']
+const CAMPOS = ['nome', 'periodo']
 
 /** Cria (sem `turma`) ou edita uma turma. Monte com `key` para reiniciar o formulário. */
 export function ModalTurma({
@@ -27,7 +27,6 @@ export function ModalTurma({
   const avisar = useToast()
   const [form, setForm] = useState<TurmaInput>({
     nome: turma?.nome ?? '',
-    disciplina: turma?.disciplina ?? '',
     periodo: turma?.periodo ?? PERIODO_PADRAO,
   })
   const [erroLocal, setErroLocal] = useState<Record<string, string>>({})
@@ -47,10 +46,9 @@ export function ModalTurma({
 
   function enviar(e: FormEvent) {
     e.preventDefault()
-    const input = { nome: form.nome.trim(), disciplina: form.disciplina.trim(), periodo: form.periodo.trim() }
+    const input = { nome: form.nome.trim(), periodo: form.periodo.trim() }
     const novos: Record<string, string> = {}
     if (input.nome.length < 2) novos.nome = 'Informe o nome da turma.'
-    if (input.disciplina.length < 2) novos.disciplina = 'Informe a disciplina.'
     if (!/^\d{4}\.[12]$/.test(input.periodo)) novos.periodo = 'Use o formato AAAA.S, por exemplo 2026.2.'
     setErroLocal(novos)
     if (Object.keys(novos).length) return
@@ -87,24 +85,14 @@ export function ModalTurma({
     >
       <form id={`${id}-form`} onSubmit={enviar} noValidate className="space-y-4">
         {geral && <CaixaErro>{geral}</CaixaErro>}
-        <Campo rotulo="Disciplina" htmlFor={`${id}-disciplina`} erro={erros.disciplina}>
-          <Input
-            id={`${id}-disciplina`}
-            value={form.disciplina}
-            onChange={(e) => set('disciplina')(e.target.value)}
-            placeholder="Ex.: Engenharia de Software"
-            aria-invalid={Boolean(erros.disciplina)}
-            autoFocus
-            required
-          />
-        </Campo>
         <Campo rotulo="Nome da turma" htmlFor={`${id}-nome`} erro={erros.nome} dica="Como os alunos reconhecem a turma.">
           <Input
             id={`${id}-nome`}
             value={form.nome}
             onChange={(e) => set('nome')(e.target.value)}
-            placeholder="Ex.: ES 2026 · Turma A (noite)"
+            placeholder="Ex.: Engenharia de Software · Turma A (noite)"
             aria-invalid={Boolean(erros.nome)}
+            autoFocus
             required
           />
         </Campo>

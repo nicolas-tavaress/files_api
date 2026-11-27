@@ -1,4 +1,4 @@
-// Package seed popula um espaço com os mesmos dados de web/src/api/mock/seed.ts.
+// Package seed popula um espaço com os dados de exemplo (turmas, matérias, aulas e materiais).
 package seed
 
 import (
@@ -106,10 +106,15 @@ type materialSeed struct {
 
 type aulaSeed struct{ titulo, descricao string }
 
+type materiaSeed struct {
+	nome, descricao string
+	aulas           []aulaSeed
+	materiais       []materialSeed
+}
+
 type turmaSeed struct {
-	nome, disciplina string
-	aulas            []aulaSeed
-	materiais        []materialSeed
+	nome     string
+	materias []materiaSeed
 }
 
 func pdf(nome string, linhas ...string) *arquivoSeed {
@@ -118,56 +123,76 @@ func pdf(nome string, linhas ...string) *arquivoSeed {
 
 var turmas = []turmaSeed{
 	{
-		nome: "ADS-3A Noturno", disciplina: "Banco de Dados II",
-		aulas: []aulaSeed{
-			{"Modelo relacional e chaves", "Revisão de chaves primárias, estrangeiras e integridade."},
-			{"Normalização — 1FN e 2FN", ""},
-			{"Normalização — 3ª Forma Normal", "Revisão de 1FN e 2FN e exercícios de 3FN."},
-			{"Índices e planos de execução", ""},
-		},
-		materiais: []materialSeed{
-			{aula: 1, tipo: "SLIDE", titulo: "Slides — Aula 01 — Modelo relacional", status: "PUBLICADO",
-				arquivo: pdf("aula01-modelo-relacional.pdf", "Aula 01 - Modelo relacional", "Chaves primarias e estrangeiras", "Integridade referencial")},
-			{aula: 2, tipo: "ATIVIDADE", titulo: "Lista de exercícios — 1FN e 2FN", descricao: "Resolver os exercícios 1 a 8 antes da próxima aula.", status: "PUBLICADO",
-				arquivo: pdf("lista-normalizacao.pdf", "Lista de exercicios", "1. Identifique as dependencias funcionais", "2. Leve a tabela para a 2FN")},
-			{aula: 3, tipo: "SLIDE", titulo: "Slides — Aula 03 — 3FN", status: "PUBLICADO",
-				arquivo: pdf("aula03-3fn.pdf", "Aula 03 - Terceira Forma Normal", "Dependencias transitivas", "Exemplos e exercicios")},
-			{tipo: "RESUMO_PROVA", titulo: "Resumo para a P1", descricao: "Tudo o que cai na P1: modelo relacional e normalização.", status: "PUBLICADO",
-				arquivo: pdf("resumo-p1.pdf", "Resumo P1 - Banco de Dados II", "Modelo relacional", "Normalizacao ate a 3FN")},
-			{tipo: "LINK", titulo: "Documentação oficial do PostgreSQL", status: "PUBLICADO", link: "https://www.postgresql.org/docs/"},
-			{aula: 4, tipo: "SLIDE", titulo: "Slides — Aula 04 — Índices", descricao: "Ainda revisando os exemplos de EXPLAIN.", status: "RASCUNHO",
-				arquivo: pdf("aula04-indices.pdf", "Aula 04 - Indices", "B-tree, hash e GIN", "Lendo um EXPLAIN")},
+		nome: "ADS-3A Noturno",
+		materias: []materiaSeed{
+			{
+				nome: "Banco de Dados II", descricao: "Modelo relacional, normalização e desempenho de consultas.",
+				aulas: []aulaSeed{
+					{"Modelo relacional e chaves", "Revisão de chaves primárias, estrangeiras e integridade."},
+					{"Normalização — 1FN e 2FN", ""},
+					{"Normalização — 3ª Forma Normal", "Revisão de 1FN e 2FN e exercícios de 3FN."},
+					{"Índices e planos de execução", ""},
+				},
+				materiais: []materialSeed{
+					{aula: 1, tipo: "SLIDE", titulo: "Slides — Aula 01 — Modelo relacional", status: "PUBLICADO",
+						arquivo: pdf("aula01-modelo-relacional.pdf", "Aula 01 - Modelo relacional", "Chaves primarias e estrangeiras", "Integridade referencial")},
+					{aula: 2, tipo: "ATIVIDADE", titulo: "Lista de exercícios — 1FN e 2FN", descricao: "Resolver os exercícios 1 a 8 antes da próxima aula.", status: "PUBLICADO",
+						arquivo: pdf("lista-normalizacao.pdf", "Lista de exercicios", "1. Identifique as dependencias funcionais", "2. Leve a tabela para a 2FN")},
+					{aula: 3, tipo: "SLIDE", titulo: "Slides — Aula 03 — 3FN", status: "PUBLICADO",
+						arquivo: pdf("aula03-3fn.pdf", "Aula 03 - Terceira Forma Normal", "Dependencias transitivas", "Exemplos e exercicios")},
+					{tipo: "RESUMO_PROVA", titulo: "Resumo para a P1", descricao: "Tudo o que cai na P1: modelo relacional e normalização.", status: "PUBLICADO",
+						arquivo: pdf("resumo-p1.pdf", "Resumo P1 - Banco de Dados II", "Modelo relacional", "Normalizacao ate a 3FN")},
+					{tipo: "LINK", titulo: "Documentação oficial do PostgreSQL", status: "PUBLICADO", link: "https://www.postgresql.org/docs/"},
+					{aula: 4, tipo: "SLIDE", titulo: "Slides — Aula 04 — Índices", descricao: "Ainda revisando os exemplos de EXPLAIN.", status: "RASCUNHO",
+						arquivo: pdf("aula04-indices.pdf", "Aula 04 - Indices", "B-tree, hash e GIN", "Lendo um EXPLAIN")},
+				},
+			},
+			{
+				nome: "Engenharia de Software",
+				aulas: []aulaSeed{
+					{"Requisitos funcionais e não funcionais", ""},
+					{"Histórias de usuário e critérios de aceite", ""},
+					{"Scrum na prática", ""},
+				},
+				materiais: []materialSeed{
+					{aula: 1, tipo: "SLIDE", titulo: "Slides — Requisitos", status: "PUBLICADO",
+						arquivo: pdf("requisitos.pdf", "Requisitos de software", "Funcionais x nao funcionais", "Como escrever bons requisitos")},
+					{aula: 2, tipo: "TRABALHO", titulo: "Trabalho em grupo — backlog do produto", descricao: "Montar o backlog com pelo menos 10 histórias de usuário.", status: "PUBLICADO",
+						arquivo: &arquivoSeed{nome: "modelo-backlog.csv", mime: "text/csv",
+							texto: "id,historia,criterio_de_aceite,prioridade\n1,Como aluno quero ver os materiais da aula,Vejo a lista em ate 2 cliques,Alta\n"}},
+					{aula: 3, tipo: "APOSTILA", titulo: "Apostila — Guia do Scrum", status: "ARQUIVADO",
+						arquivo: pdf("guia-scrum.pdf", "Guia do Scrum", "Papeis, eventos e artefatos")},
+				},
+			},
 		},
 	},
 	{
-		nome: "ADS-2B Matutino", disciplina: "Engenharia de Software",
-		aulas: []aulaSeed{
-			{"Requisitos funcionais e não funcionais", ""},
-			{"Histórias de usuário e critérios de aceite", ""},
-			{"Scrum na prática", ""},
-		},
-		materiais: []materialSeed{
-			{aula: 1, tipo: "SLIDE", titulo: "Slides — Requisitos", status: "PUBLICADO",
-				arquivo: pdf("requisitos.pdf", "Requisitos de software", "Funcionais x nao funcionais", "Como escrever bons requisitos")},
-			{aula: 2, tipo: "TRABALHO", titulo: "Trabalho em grupo — backlog do produto", descricao: "Montar o backlog com pelo menos 10 histórias de usuário.", status: "PUBLICADO",
-				arquivo: &arquivoSeed{nome: "modelo-backlog.csv", mime: "text/csv",
-					texto: "id,historia,criterio_de_aceite,prioridade\n1,Como aluno quero ver os materiais da aula,Vejo a lista em ate 2 cliques,Alta\n"}},
-			{aula: 3, tipo: "APOSTILA", titulo: "Apostila — Guia do Scrum", status: "ARQUIVADO",
-				arquivo: pdf("guia-scrum.pdf", "Guia do Scrum", "Papeis, eventos e artefatos")},
-		},
-	},
-	{
-		nome: "SI-4A Noturno", disciplina: "Computação em Nuvem",
-		aulas: []aulaSeed{
-			{"Modelos de serviço: IaaS, PaaS e SaaS", ""},
-			{"Contêineres e Docker", ""},
-		},
-		materiais: []materialSeed{
-			{aula: 1, tipo: "SLIDE", titulo: "Slides — Modelos de serviço", status: "PUBLICADO",
-				arquivo: pdf("modelos-de-servico.pdf", "Modelos de servico em nuvem", "IaaS, PaaS e SaaS", "Exemplos de mercado")},
-			{aula: 2, tipo: "ATIVIDADE", titulo: "Laboratório — primeiro Dockerfile", status: "PUBLICADO",
-				arquivo: &arquivoSeed{nome: "Dockerfile.md", mime: "text/markdown",
-					texto: "# Laboratório\n\n```dockerfile\nFROM nginx:alpine\nCOPY . /usr/share/nginx/html\n```\n"}},
+		nome: "SI-4A Noturno",
+		materias: []materiaSeed{
+			{
+				nome: "Computação em Nuvem",
+				aulas: []aulaSeed{
+					{"Modelos de serviço: IaaS, PaaS e SaaS", ""},
+					{"Contêineres e Docker", ""},
+				},
+				materiais: []materialSeed{
+					{aula: 1, tipo: "SLIDE", titulo: "Slides — Modelos de serviço", status: "PUBLICADO",
+						arquivo: pdf("modelos-de-servico.pdf", "Modelos de servico em nuvem", "IaaS, PaaS e SaaS", "Exemplos de mercado")},
+					{aula: 2, tipo: "ATIVIDADE", titulo: "Laboratório — primeiro Dockerfile", status: "PUBLICADO",
+						arquivo: &arquivoSeed{nome: "Dockerfile.md", mime: "text/markdown",
+							texto: "# Laboratório\n\n```dockerfile\nFROM nginx:alpine\nCOPY . /usr/share/nginx/html\n```\n"}},
+				},
+			},
+			{
+				nome: "Segurança da Informação", descricao: "Fundamentos de segurança, criptografia e boas práticas.",
+				aulas: []aulaSeed{
+					{"Pilares da segurança: confidencialidade, integridade e disponibilidade", ""},
+				},
+				materiais: []materialSeed{
+					{aula: 1, tipo: "SLIDE", titulo: "Slides — Pilares da segurança", status: "PUBLICADO",
+						arquivo: pdf("pilares-seguranca.pdf", "Pilares da seguranca", "Confidencialidade, integridade e disponibilidade", "Exemplos de ataques")},
+				},
+			},
 		},
 	},
 }
@@ -188,7 +213,7 @@ func primeiroNomeMinusculo(nome string) string {
 	return strings.ToLower(strings.FieldsFunc(nome, unicode.IsSpace)[0])
 }
 
-// Popular cria usuários, turmas, aulas, materiais e arquivos no espaço.
+// Popular cria usuários, turmas, matérias, aulas, materiais e arquivos no espaço.
 // demo=true cria os visitantes da sala (sem senha); senão as contas de teste
 // com senhaHash. Os arquivos gravados em disco são devolvidos em gravados
 // (espaço, id) para limpeza se a transação falhar.
@@ -220,7 +245,7 @@ func Popular(tx *store.Tx, espaco string, demo bool, agora time.Time, senhaHash 
 			codigo = ids.CodigoConvite()
 		}
 		codigos[codigo] = true
-		turma := &store.Turma{ID: ids.Novo(), Espaco: espaco, Nome: t.nome, Disciplina: t.disciplina, Periodo: "2026.2", CodigoConvite: codigo, CriadaEm: criado}
+		turma := &store.Turma{ID: ids.Novo(), Espaco: espaco, Nome: t.nome, Periodo: "2026.2", CodigoConvite: codigo, CriadaEm: criado}
 		if err := tx.InserirTurma(turma); err != nil {
 			return err
 		}
@@ -233,52 +258,64 @@ func Popular(tx *store.Tx, espaco string, demo bool, agora time.Time, senhaHash 
 				return err
 			}
 		}
-
-		var aulas []*store.Aula
-		for ai, a := range t.aulas {
-			aula := &store.Aula{ID: ids.Novo(), Espaco: espaco, TurmaID: turma.ID, DataAula: diasAtras(agora, (len(t.aulas)-ai)*7-3),
-				Numero: int64(ai + 1), Titulo: a.titulo, Descricao: a.descricao}
-			if err := tx.InserirAula(aula); err != nil {
+		for _, mt := range t.materias {
+			if err := popularMateria(tx, espaco, turma, mt, prof.ID, agora, criado); err != nil {
 				return err
 			}
-			aulas = append(aulas, aula)
 		}
+	}
+	return nil
+}
 
-		for mi, m := range t.materiais {
-			diasPub := 2
-			aulaID := ""
-			if m.aula > 0 {
-				aulaID = aulas[m.aula-1].ID
-				diasPub = (len(t.aulas)-(m.aula-1))*7 - 3
-			}
-			criadoM := isoDiasAtras(agora, diasPub, 21)
-			mat := &store.Material{ID: ids.Novo(), Espaco: espaco, TurmaID: turma.ID, AulaID: aulaID, Tipo: m.tipo, Titulo: m.titulo,
-				Descricao: m.descricao, LinkExterno: m.link, Status: m.status, AutorID: prof.ID, CriadoEm: criadoM, AtualizadoEm: criadoM}
-			if m.status != "RASCUNHO" {
-				mat.PublicadoEm = isoDiasAtras(agora, diasPub, 22+mi%2)
-			}
-			if err := tx.InserirMaterial(mat); err != nil {
-				return err
-			}
-			if m.arquivo == nil {
-				continue
-			}
-			var dados []byte
-			if m.arquivo.linhas != nil {
-				l := append([]string{m.arquivo.linhas[0], t.disciplina + " - " + t.nome}, m.arquivo.linhas[1:]...)
-				dados = GerarPdf(l)
-			} else {
-				dados = []byte(m.arquivo.texto)
-			}
-			// Arquivos de exemplo são pequenos: ficam no próprio banco.
-			anexo := &store.Anexo{ID: ids.Novo(), Espaco: espaco, MaterialID: mat.ID, NomeOriginal: m.arquivo.nome,
-				MimeType: m.arquivo.mime, TamanhoBytes: int64(len(dados)), EnviadoEm: criadoM, Armazenamento: store.ArmazenamentoBanco}
-			if err := tx.InserirAnexo(anexo); err != nil {
-				return err
-			}
-			if err := tx.InserirBlob(espaco, anexo.ID, dados); err != nil {
-				return err
-			}
+func popularMateria(tx *store.Tx, espaco string, turma *store.Turma, mt materiaSeed, profID string, agora time.Time, criado string) error {
+	materia := &store.Materia{ID: ids.Novo(), Espaco: espaco, TurmaID: turma.ID, Nome: mt.nome, Descricao: mt.descricao, CriadaEm: criado}
+	if err := tx.InserirMateria(materia); err != nil {
+		return err
+	}
+	var aulas []*store.Aula
+	for ai, a := range mt.aulas {
+		aula := &store.Aula{ID: ids.Novo(), Espaco: espaco, TurmaID: turma.ID, MateriaID: materia.ID, DataAula: diasAtras(agora, (len(mt.aulas)-ai)*7-3),
+			Numero: int64(ai + 1), Titulo: a.titulo, Descricao: a.descricao}
+		if err := tx.InserirAula(aula); err != nil {
+			return err
+		}
+		aulas = append(aulas, aula)
+	}
+
+	for mi, m := range mt.materiais {
+		diasPub := 2
+		aulaID := ""
+		if m.aula > 0 {
+			aulaID = aulas[m.aula-1].ID
+			diasPub = (len(mt.aulas)-(m.aula-1))*7 - 3
+		}
+		criadoM := isoDiasAtras(agora, diasPub, 21)
+		mat := &store.Material{ID: ids.Novo(), Espaco: espaco, TurmaID: turma.ID, MateriaID: materia.ID, AulaID: aulaID, Tipo: m.tipo, Titulo: m.titulo,
+			Descricao: m.descricao, LinkExterno: m.link, Status: m.status, AutorID: profID, CriadoEm: criadoM, AtualizadoEm: criadoM}
+		if m.status != "RASCUNHO" {
+			mat.PublicadoEm = isoDiasAtras(agora, diasPub, 22+mi%2)
+		}
+		if err := tx.InserirMaterial(mat); err != nil {
+			return err
+		}
+		if m.arquivo == nil {
+			continue
+		}
+		var dados []byte
+		if m.arquivo.linhas != nil {
+			l := append([]string{m.arquivo.linhas[0], mt.nome + " - " + turma.Nome}, m.arquivo.linhas[1:]...)
+			dados = GerarPdf(l)
+		} else {
+			dados = []byte(m.arquivo.texto)
+		}
+		// Arquivos de exemplo são pequenos: ficam no próprio banco.
+		anexo := &store.Anexo{ID: ids.Novo(), Espaco: espaco, MaterialID: mat.ID, NomeOriginal: m.arquivo.nome,
+			MimeType: m.arquivo.mime, TamanhoBytes: int64(len(dados)), EnviadoEm: criadoM, Armazenamento: store.ArmazenamentoBanco}
+		if err := tx.InserirAnexo(anexo); err != nil {
+			return err
+		}
+		if err := tx.InserirBlob(espaco, anexo.ID, dados); err != nil {
+			return err
 		}
 	}
 	return nil

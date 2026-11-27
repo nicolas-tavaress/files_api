@@ -72,6 +72,7 @@ var (
 	errTurma    = func() *Erro { return NaoEncontrado("Turma não encontrada.") }
 	errMaterial = func() *Erro { return NaoEncontrado("Material não encontrado.") }
 	errAula     = func() *Erro { return NaoEncontrado("Aula não encontrada.") }
+	errMateria  = func() *Erro { return NaoEncontrado("Matéria não encontrada.") }
 	errArquivo  = func() *Erro { return NaoEncontrado("Arquivo não encontrado.") }
 	errSala     = func() *Erro { return NaoEncontrado("Sala de apresentação não encontrada.") }
 )

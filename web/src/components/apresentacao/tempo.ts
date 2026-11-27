@@ -1,4 +1,3 @@
-import { modoApi } from '../../api/client'
 import { useEffect, useState } from 'react'
 
 /** Milissegundos que faltam até `expiraEm`, atualizado a cada segundo (nunca negativo). */
@@ -46,12 +45,9 @@ export function linkDaSala(token: string): string {
 
 /**
  * Aviso para o apresentador quando o QR não vai funcionar em outros aparelhos:
- * no modo mock (dados só neste navegador) ou com o link apontando para localhost.
+ * com o link apontando para localhost.
  */
 export function avisoDoLink(): string | null {
-  if (modoApi === 'mock') {
-    return 'Modo offline: os dados ficam neste navegador, então o link só abre aqui mesmo.'
-  }
   const host = new URL(origemPublica()).hostname
   if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
     return 'O link aponta para localhost e não abre no celular. Abra esta página pelo endereço de rede do computador (o "Network" que o Vite mostra, ex.: http://192.168.0.10:5173) e gere a sala de novo.'

@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Archive,
-  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -35,6 +34,7 @@ import {
 } from '../components/materiais/FormMaterial'
 import { IconeArquivo, IconeMaterial } from '../components/materiais/IconeArquivo'
 import { useBaixarAnexo } from '../components/materiais/useBaixarAnexo'
+import { Trilha } from '../components/Trilha'
 import { Botao, CaixaErro, Carregando, Cartao, Selo, Vazio } from '../components/ui'
 import { extensao, formatarBytes } from '../lib/arquivos'
 import { ROTULO_STATUS, ROTULO_TIPO, formatarData, formatarDataHora } from '../lib/formatos'
@@ -72,16 +72,17 @@ export default function MaterialDetalhe() {
   })
   const m = material.data
   const turmaId = m?.turmaId ?? ''
+  const materiaId = m?.materiaId ?? ''
 
-  const turma = useQuery({
-    queryKey: ['turma', turmaId],
-    queryFn: () => api.turmas.obter(turmaId),
-    enabled: !!turmaId,
+  const materia = useQuery({
+    queryKey: ['materia', materiaId],
+    queryFn: () => api.materias.obter(materiaId),
+    enabled: !!materiaId,
   })
   const aulas = useQuery({
-    queryKey: ['aulas', turmaId],
-    queryFn: () => api.aulas.listar(turmaId),
-    enabled: !!turmaId,
+    queryKey: ['aulas', materiaId],
+    queryFn: () => api.aulas.listar(materiaId),
+    enabled: !!materiaId,
   })
   const listaAulas = useMemo(() => [...(aulas.data ?? [])].sort((a, b) => a.numero - b.numero), [aulas.data])
   const aula = m?.aulaId ? listaAulas.find((a) => a.id === m.aulaId) : undefined
@@ -93,11 +94,11 @@ export default function MaterialDetalhe() {
   const [excluindo, setExcluindo] = useState(false)
   const [erroAcao, setErroAcao] = useState<string | null>(null)
 
-  const urlTurma = `/turmas/${turmaId}?aba=materiais`
+  const urlMateria = `/materias/${materiaId}`
 
   function aplicar(novo: Material) {
     qc.setQueryData(['material', novo.id], novo)
-    invalidarMateriais(qc, novo.turmaId, novo.id)
+    invalidarMateriais(qc, novo.turmaId, novo.materiaId, novo.id)
   }
 
   const mudarStatus = useMutation({
@@ -123,10 +124,10 @@ export default function MaterialDetalhe() {
   const excluir = useMutation({
     mutationFn: () => api.materiais.excluir(materialId),
     onSuccess: () => {
-      invalidarMateriais(qc, turmaId)
+      invalidarMateriais(qc, turmaId, materiaId)
       qc.removeQueries({ queryKey: ['material', materialId] })
       avisar('Material excluído.')
-      navegar(urlTurma, { replace: true })
+      navegar(urlMateria, { replace: true })
     },
   })
 
@@ -161,27 +162,15 @@ export default function MaterialDetalhe() {
 
   return (
     <div className="space-y-6">
-      <nav aria-label="Trilha de navegação">
-        <ol className="flex min-w-0 flex-wrap items-center gap-1 text-sm text-ink-600">
-          <li>
-            <Link to="/turmas" className="rounded hover:text-ink-900 hover:underline">
-              Minhas turmas
-            </Link>
-          </li>
-          <ChevronRight className="size-4 shrink-0 text-ink-400" aria-hidden />
-          <li className="min-w-0">
-            <Link to={urlTurma} className="block max-w-[60vw] truncate rounded hover:text-ink-900 hover:underline sm:max-w-xs">
-              {turma.data?.nome ?? 'Turma'}
-            </Link>
-          </li>
-          <ChevronRight className="size-4 shrink-0 text-ink-400" aria-hidden />
-          <li>
-            <Link to={urlTurma} className="rounded hover:text-ink-900 hover:underline">
-              Materiais
-            </Link>
-          </li>
-        </ol>
-      </nav>
+      <Trilha
+        className=""
+        itens={[
+          { rotulo: 'Minhas turmas', para: '/turmas' },
+          { rotulo: materia.data?.turma.nome ?? 'Turma', para: `/turmas/${turmaId}` },
+          { rotulo: materia.data?.nome ?? 'Matéria', para: urlMateria },
+          { rotulo: m.titulo },
+        ]}
+      />
 
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">

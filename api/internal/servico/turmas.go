@@ -52,14 +52,6 @@ func (s *Servico) turmaDoProfessor(tx *store.Tx, a *Ator, turmaID string) (*stor
 	return t, nil
 }
 
-// ExigirProfessorDaTurma é usado antes de receber uploads.
-func (s *Servico) ExigirProfessorDaTurma(ctx context.Context, a *Ator, turmaID string) error {
-	return s.st.Tx(ctx, func(tx *store.Tx) error {
-		_, err := s.turmaDoProfessor(tx, a, turmaID)
-		return err
-	})
-}
-
 // ---------- mapeamentos ----------
 
 func pessoas(tx *store.Tx, esp string, idsU []string) ([]PessoaResumo, error) {
@@ -103,8 +95,12 @@ func (s *Servico) paraTurma(tx *store.Tx, a *Ator, t *store.Turma, papel string,
 			total++
 		}
 	}
-	out := &Turma{ID: t.ID, Nome: t.Nome, Disciplina: t.Disciplina, Periodo: t.Periodo, Professores: profs,
-		TotalAlunos: len(alunoIDs), TotalMateriais: total, CriadaEm: t.CriadaEm}
+	materias, err := tx.MateriasDaTurma(a.Espaco, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := &Turma{ID: t.ID, Nome: t.Nome, Periodo: t.Periodo, Professores: profs,
+		TotalAlunos: len(alunoIDs), TotalMaterias: len(materias), TotalMateriais: total, CriadaEm: t.CriadaEm}
 	if papel == Professor {
 		out.CodigoConvite = t.CodigoConvite
 		if detalhe {
@@ -123,12 +119,10 @@ func (s *Servico) paraTurma(tx *store.Tx, a *Ator, t *store.Turma, papel string,
 var rePeriodo = regexp.MustCompile(`^\d{4}\.[12]$`)
 
 func validarTurma(in *TurmaInput) error {
-	in.Nome, in.Disciplina, in.Periodo = strings.TrimSpace(in.Nome), strings.TrimSpace(in.Disciplina), strings.TrimSpace(in.Periodo)
+	in.Nome, in.Periodo = strings.TrimSpace(in.Nome), strings.TrimSpace(in.Periodo)
 	switch {
 	case jsLen(in.Nome) < 2:
 		return Invalido("Informe o nome da turma.", "nome")
-	case jsLen(in.Disciplina) < 2:
-		return Invalido("Informe a disciplina.", "disciplina")
 	case !rePeriodo.MatchString(in.Periodo):
 		return Invalido("Período no formato 2026.2.", "periodo")
 	}
@@ -205,7 +199,7 @@ func (s *Servico) CriarTurma(ctx context.Context, a *Ator, in TurmaInput) (*Turm
 		if err != nil {
 			return err
 		}
-		t := &store.Turma{ID: ids.Novo(), Espaco: a.Espaco, Nome: in.Nome, Disciplina: in.Disciplina, Periodo: in.Periodo,
+		t := &store.Turma{ID: ids.Novo(), Espaco: a.Espaco, Nome: in.Nome, Periodo: in.Periodo,
 			CodigoConvite: codigo, CriadaEm: s.agoraISO()}
 		if err := tx.InserirTurma(t); err != nil {
 			return err
@@ -230,7 +224,7 @@ func (s *Servico) AtualizarTurma(ctx context.Context, a *Ator, id string, in Tur
 		if err := validarTurma(&in); err != nil {
 			return err
 		}
-		t.Nome, t.Disciplina, t.Periodo = in.Nome, in.Disciplina, in.Periodo
+		t.Nome, t.Periodo = in.Nome, in.Periodo
 		if err := tx.AtualizarTurma(t); err != nil {
 			return err
 		}
@@ -306,22 +300,22 @@ func contarPorAula(mats []*store.Material, papel string) map[string]int {
 }
 
 func paraAula(a *store.Aula, total int) *Aula {
-	return &Aula{ID: a.ID, TurmaID: a.TurmaID, DataAula: a.DataAula, Numero: a.Numero, Titulo: a.Titulo, Descricao: a.Descricao, TotalMateriais: total}
+	return &Aula{ID: a.ID, TurmaID: a.TurmaID, MateriaID: a.MateriaID, DataAula: a.DataAula, Numero: a.Numero, Titulo: a.Titulo, Descricao: a.Descricao, TotalMateriais: total}
 }
 
 // ListarAulas lista por número, com o total de materiais visíveis.
-func (s *Servico) ListarAulas(ctx context.Context, a *Ator, turmaID string) ([]*Aula, error) {
+func (s *Servico) ListarAulas(ctx context.Context, a *Ator, materiaID string) ([]*Aula, error) {
 	out := []*Aula{}
 	err := s.st.Tx(ctx, func(tx *store.Tx) error {
-		t, papel, err := s.turmaVisivel(tx, a, turmaID)
+		mt, papel, err := s.materiaVisivel(tx, a, materiaID)
 		if err != nil {
 			return err
 		}
-		aulas, err := tx.AulasDaTurma(a.Espaco, t.ID)
+		aulas, err := tx.AulasDaMateria(a.Espaco, mt.ID)
 		if err != nil {
 			return err
 		}
-		mats, err := tx.MateriaisDaTurma(a.Espaco, t.ID)
+		mats, err := tx.MateriaisDaMateria(a.Espaco, mt.ID)
 		if err != nil {
 			return err
 		}
@@ -335,14 +329,14 @@ func (s *Servico) ListarAulas(ctx context.Context, a *Ator, turmaID string) ([]*
 }
 
 func msgNumeroDuplicado(n int64) *Erro {
-	return conflito(fmt.Sprintf("Já existe a aula %d nesta turma.", n))
+	return conflito(fmt.Sprintf("Já existe a aula %d nesta matéria.", n))
 }
 
-// CriarAula: só professor; número único por turma.
-func (s *Servico) CriarAula(ctx context.Context, a *Ator, turmaID string, in AulaInput) (*Aula, error) {
+// CriarAula: só professor; número único por matéria.
+func (s *Servico) CriarAula(ctx context.Context, a *Ator, materiaID string, in AulaInput) (*Aula, error) {
 	var out *Aula
 	err := s.st.Tx(ctx, func(tx *store.Tx) error {
-		t, err := s.turmaDoProfessor(tx, a, turmaID)
+		mt, err := s.materiaDoProfessor(tx, a, materiaID)
 		if err != nil {
 			return err
 		}
@@ -350,12 +344,12 @@ func (s *Servico) CriarAula(ctx context.Context, a *Ator, turmaID string, in Aul
 		if err != nil {
 			return err
 		}
-		if usado, err := tx.NumeroEmUso(a.Espaco, t.ID, v.numero, ""); err != nil {
+		if usado, err := tx.NumeroEmUso(a.Espaco, mt.ID, v.numero, ""); err != nil {
 			return err
 		} else if usado {
 			return msgNumeroDuplicado(v.numero)
 		}
-		x := &store.Aula{ID: ids.Novo(), Espaco: a.Espaco, TurmaID: t.ID, DataAula: v.dataAula, Numero: v.numero, Titulo: v.titulo, Descricao: v.descricao}
+		x := &store.Aula{ID: ids.Novo(), Espaco: a.Espaco, TurmaID: mt.TurmaID, MateriaID: mt.ID, DataAula: v.dataAula, Numero: v.numero, Titulo: v.titulo, Descricao: v.descricao}
 		if err := tx.InserirAula(x); err != nil {
 			return err
 		}
@@ -365,23 +359,23 @@ func (s *Servico) CriarAula(ctx context.Context, a *Ator, turmaID string, in Aul
 	return out, err
 }
 
-func (s *Servico) aulaDoProfessor(tx *store.Tx, a *Ator, id string) (*store.Aula, *store.Turma, error) {
+func (s *Servico) aulaDoProfessor(tx *store.Tx, a *Ator, id string) (*store.Aula, error) {
 	x, err := tx.AulaPorID(a.Espaco, id)
 	if errors.Is(err, store.ErrNaoEncontrado) {
-		return nil, nil, errAula()
+		return nil, errAula()
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	t, err := s.turmaDoProfessor(tx, a, x.TurmaID)
-	return x, t, err
+	_, err = s.turmaDoProfessor(tx, a, x.TurmaID)
+	return x, err
 }
 
-// AtualizarAula: só professor; número único por turma.
+// AtualizarAula: só professor; número único por matéria.
 func (s *Servico) AtualizarAula(ctx context.Context, a *Ator, id string, in AulaInput) (*Aula, error) {
 	var out *Aula
 	err := s.st.Tx(ctx, func(tx *store.Tx) error {
-		x, t, err := s.aulaDoProfessor(tx, a, id)
+		x, err := s.aulaDoProfessor(tx, a, id)
 		if err != nil {
 			return err
 		}
@@ -389,7 +383,7 @@ func (s *Servico) AtualizarAula(ctx context.Context, a *Ator, id string, in Aula
 		if err != nil {
 			return err
 		}
-		if usado, err := tx.NumeroEmUso(a.Espaco, t.ID, v.numero, x.ID); err != nil {
+		if usado, err := tx.NumeroEmUso(a.Espaco, x.MateriaID, v.numero, x.ID); err != nil {
 			return err
 		} else if usado {
 			return msgNumeroDuplicado(v.numero)
@@ -398,7 +392,7 @@ func (s *Servico) AtualizarAula(ctx context.Context, a *Ator, id string, in Aula
 		if err := tx.AtualizarAula(x); err != nil {
 			return err
 		}
-		mats, err := tx.MateriaisDaTurma(a.Espaco, t.ID)
+		mats, err := tx.MateriaisDaMateria(a.Espaco, x.MateriaID)
 		if err != nil {
 			return err
 		}
@@ -411,7 +405,7 @@ func (s *Servico) AtualizarAula(ctx context.Context, a *Ator, id string, in Aula
 // ExcluirAula: 409 se houver material publicado; os demais ficam sem aula.
 func (s *Servico) ExcluirAula(ctx context.Context, a *Ator, id string) error {
 	return s.st.Tx(ctx, func(tx *store.Tx) error {
-		x, _, err := s.aulaDoProfessor(tx, a, id)
+		x, err := s.aulaDoProfessor(tx, a, id)
 		if err != nil {
 			return err
 		}

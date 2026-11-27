@@ -207,18 +207,26 @@ export function criarClienteHttp(): ApiClient {
       entrarPorCodigo: (codigo) => json('/turmas/entrar', { metodo: 'POST', json: { codigo } }),
     },
 
+    materias: {
+      listar: (turmaId) => json(`/turmas/${enc(turmaId)}/materias`),
+      obter: (id) => json(`/materias/${enc(id)}`),
+      criar: (turmaId, input) => json(`/turmas/${enc(turmaId)}/materias`, { metodo: 'POST', json: input }),
+      atualizar: (id, input) => json(`/materias/${enc(id)}`, { metodo: 'PUT', json: input }),
+      excluir: (id) => vazio(`/materias/${enc(id)}`, { metodo: 'DELETE' }),
+    },
+
     aulas: {
-      listar: (turmaId) => json(`/turmas/${enc(turmaId)}/aulas`),
-      criar: (turmaId, input) => json(`/turmas/${enc(turmaId)}/aulas`, { metodo: 'POST', json: input }),
+      listar: (materiaId) => json(`/materias/${enc(materiaId)}/aulas`),
+      criar: (materiaId, input) => json(`/materias/${enc(materiaId)}/aulas`, { metodo: 'POST', json: input }),
       atualizar: (id, input) => json(`/aulas/${enc(id)}`, { metodo: 'PUT', json: input }),
       excluir: (id) => vazio(`/aulas/${enc(id)}`, { metodo: 'DELETE' }),
     },
 
     materiais: {
-      listar: (turmaId, f = {}) =>
-        json(`/turmas/${enc(turmaId)}/materiais${query({ aulaId: f.aulaId, tipo: f.tipo, status: f.status, q: f.q })}`),
+      listar: (materiaId, f = {}) =>
+        json(`/materias/${enc(materiaId)}/materiais${query({ aulaId: f.aulaId, tipo: f.tipo, status: f.status, q: f.q })}`),
       obter: (id) => json(`/materiais/${enc(id)}`),
-      criar: (turmaId, input) => json(`/turmas/${enc(turmaId)}/materiais`, { metodo: 'POST', form: formMaterial(input) }),
+      criar: (materiaId, input) => json(`/materias/${enc(materiaId)}/materiais`, { metodo: 'POST', form: formMaterial(input) }),
       atualizar: (id, input) => json(`/materiais/${enc(id)}`, { metodo: 'PUT', json: input }),
       publicar: (id) => json(`/materiais/${enc(id)}/publicar`, { metodo: 'POST' }),
       arquivar: (id) => json(`/materiais/${enc(id)}/arquivar`, { metodo: 'POST' }),

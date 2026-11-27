@@ -39,12 +39,12 @@ export interface PessoaResumo {
 export interface Turma {
   id: string
   nome: string
-  disciplina: string
   periodo: string
   /** Código que o aluno digita para entrar na turma. Só vem para professores da turma. */
   codigoConvite?: string
   professores: PessoaResumo[]
   totalAlunos: number
+  totalMaterias: number
   totalMateriais: number
   criadaEm: string
 }
@@ -56,13 +56,34 @@ export interface TurmaDetalhe extends Turma {
 
 export interface TurmaInput {
   nome: string
-  disciplina: string
   periodo: string
+}
+
+/** Matéria de uma turma: agrupa aulas e materiais. Professores da turma gerenciam. */
+export interface Materia {
+  id: string
+  turmaId: string
+  nome: string
+  descricao?: string
+  totalAulas: number
+  /** Só os materiais visíveis para quem pede (aluno: publicados). */
+  totalMateriais: number
+  criadaEm: string
+}
+
+export interface MateriaDetalhe extends Materia {
+  turma: { id: string; nome: string; periodo: string }
+}
+
+export interface MateriaInput {
+  nome: string
+  descricao?: string
 }
 
 export interface Aula {
   id: string
   turmaId: string
+  materiaId: string
   /** Data no formato AAAA-MM-DD. */
   dataAula: string
   numero: number
@@ -103,6 +124,7 @@ export interface Anexo {
 export interface Material {
   id: string
   turmaId: string
+  materiaId: string
   aulaId?: string
   tipo: TipoMaterial
   titulo: string

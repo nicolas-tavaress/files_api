@@ -178,9 +178,44 @@ func turmaPorNome(t *testing.T, ts []servico.Turma, nome string) servico.Turma {
 	return servico.Turma{}
 }
 
-func (a *ambiente) materiais(token, turmaID, query string) []servico.Material {
+func (a *ambiente) materias(token, turmaID string) []servico.Materia {
 	a.t.Helper()
-	r := a.js("GET", "/turmas/"+turmaID+"/materiais"+query, token, nil)
+	r := a.js("GET", "/turmas/"+turmaID+"/materias", token, nil)
+	esperar(a.t, r, 200)
+	var ms []servico.Materia
+	r.json(a.t, &ms)
+	return ms
+}
+
+func materiaPorNome(t *testing.T, ms []servico.Materia, nome string) servico.Materia {
+	t.Helper()
+	for _, x := range ms {
+		if x.Nome == nome {
+			return x
+		}
+	}
+	t.Fatalf("matéria %q não encontrada", nome)
+	return servico.Materia{}
+}
+
+// materiaDoSeed devolve a matéria (do seed) da turma com os nomes dados.
+func (a *ambiente) materiaDoSeed(token, turma, materia string) servico.Materia {
+	a.t.Helper()
+	return materiaPorNome(a.t, a.materias(token, turmaPorNome(a.t, a.turmas(token), turma).ID), materia)
+}
+
+func (a *ambiente) aulas(token, materiaID string) []servico.Aula {
+	a.t.Helper()
+	r := a.js("GET", "/materias/"+materiaID+"/aulas", token, nil)
+	esperar(a.t, r, 200)
+	var as []servico.Aula
+	r.json(a.t, &as)
+	return as
+}
+
+func (a *ambiente) materiais(token, materiaID, query string) []servico.Material {
+	a.t.Helper()
+	r := a.js("GET", "/materias/"+materiaID+"/materiais"+query, token, nil)
 	esperar(a.t, r, 200)
 	var ms []servico.Material
 	r.json(a.t, &ms)
@@ -267,16 +302,39 @@ func TestSeedEVisibilidade(t *testing.T) {
 	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
 
 	tp := a.turmas(prof)
-	if len(tp) != 3 || tp[0].Nome != "ADS-2B Matutino" || tp[2].Nome != "SI-4A Noturno" {
+	if len(tp) != 2 || tp[0].Nome != "ADS-3A Noturno" || tp[1].Nome != "SI-4A Noturno" {
 		t.Fatalf("turmas fora de ordem: %+v", tp)
 	}
 	bd := turmaPorNome(t, tp, "ADS-3A Noturno")
-	if bd.CodigoConvite == "" || bd.TotalMateriais != 6 || bd.TotalAlunos != 4 {
+	if bd.CodigoConvite == "" || bd.TotalMaterias != 2 || bd.TotalMateriais != 9 || bd.TotalAlunos != 4 {
 		t.Fatalf("turma do professor: %+v", bd)
 	}
 	bdAluno := turmaPorNome(t, a.turmas(aluno), "ADS-3A Noturno")
-	if bdAluno.CodigoConvite != "" || bdAluno.TotalMateriais != 5 {
+	if bdAluno.CodigoConvite != "" || bdAluno.TotalMaterias != 2 || bdAluno.TotalMateriais != 7 {
 		t.Fatalf("turma do aluno: %+v", bdAluno)
+	}
+	if strings.Contains(string(a.js("GET", "/turmas", prof, nil).corpo), "disciplina") {
+		t.Fatal("turma ainda expõe disciplina")
+	}
+
+	// matérias por nome, com totais visíveis para quem pede
+	ms := a.materias(aluno, bd.ID)
+	if len(ms) != 2 || ms[0].Nome != "Banco de Dados II" || ms[1].Nome != "Engenharia de Software" {
+		t.Fatalf("matérias: %+v", ms)
+	}
+	if ms[0].TotalAulas != 4 || ms[0].TotalMateriais != 5 || ms[0].TurmaID != bd.ID || ms[0].Descricao == "" {
+		t.Fatalf("matéria do aluno: %+v", ms[0])
+	}
+	bdm := materiaPorNome(t, a.materias(prof, bd.ID), "Banco de Dados II")
+	if bdm.TotalMateriais != 6 {
+		t.Fatalf("matéria do professor: %+v", bdm)
+	}
+	var detM servico.Materia
+	r0 := a.js("GET", "/materias/"+bdm.ID, aluno, nil)
+	esperar(t, r0, 200)
+	r0.json(t, &detM)
+	if detM.Turma == nil || detM.Turma.Nome != "ADS-3A Noturno" || detM.Turma.Periodo != "2026.2" || detM.TotalMateriais != 5 {
+		t.Fatalf("detalhe da matéria: %s", r0.corpo)
 	}
 	var det servico.Turma
 	r := a.js("GET", "/turmas/"+bd.ID, aluno, nil)
@@ -292,13 +350,13 @@ func TestSeedEVisibilidade(t *testing.T) {
 
 	// aluno não vê rascunho na lista e recebe 404 ao abrir por id
 	var rascunho servico.Material
-	for _, m := range a.materiais(prof, bd.ID, "?status=RASCUNHO") {
+	for _, m := range a.materiais(prof, bdm.ID, "?status=RASCUNHO") {
 		rascunho = m
 	}
 	if rascunho.ID == "" {
 		t.Fatal("seed sem rascunho")
 	}
-	for _, m := range a.materiais(aluno, bd.ID, "") {
+	for _, m := range a.materiais(aluno, bdm.ID, "") {
 		if m.Status != "PUBLICADO" {
 			t.Fatalf("aluno viu %s", m.Status)
 		}
@@ -307,15 +365,15 @@ func TestSeedEVisibilidade(t *testing.T) {
 	esperarProblema(t, a.req("GET", "/anexos/"+rascunho.Anexos[0].ID+"/download", aluno, nil, ""), 404, "NAO_ENCONTRADO")
 
 	// busca sem acento/caixa, inclusive em nome de anexo
-	if ms := a.materiais(aluno, bd.ID, "?q=DOCUMENTACAO"); len(ms) != 1 {
+	if ms := a.materiais(aluno, bdm.ID, "?q=DOCUMENTACAO"); len(ms) != 1 {
 		t.Fatalf("busca por título: %d", len(ms))
 	}
-	if ms := a.materiais(aluno, bd.ID, "?q=resumo-p1"); len(ms) != 1 {
+	if ms := a.materiais(aluno, bdm.ID, "?q=resumo-p1"); len(ms) != 1 {
 		t.Fatalf("busca por anexo: %d", len(ms))
 	}
 
 	// download do seed
-	pub := a.materiais(aluno, bd.ID, "?tipo=RESUMO_PROVA")[0]
+	pub := a.materiais(aluno, bdm.ID, "?tipo=RESUMO_PROVA")[0]
 	r = a.req("GET", "/anexos/"+pub.Anexos[0].ID+"/download", aluno, nil, "")
 	esperar(t, r, 200)
 	if !bytes.HasPrefix(r.corpo, []byte("%PDF-1.4")) || r.header.Get("Content-Type") != "application/pdf" ||
@@ -324,10 +382,8 @@ func TestSeedEVisibilidade(t *testing.T) {
 	}
 
 	// aulas ordenadas, com totais visíveis
-	r = a.js("GET", "/turmas/"+bd.ID+"/aulas", aluno, nil)
-	var aulas []servico.Aula
-	r.json(t, &aulas)
-	if len(aulas) != 4 || aulas[0].Numero != 1 || aulas[3].TotalMateriais != 0 {
+	aulas := a.aulas(aluno, bdm.ID)
+	if len(aulas) != 4 || aulas[0].Numero != 1 || aulas[3].TotalMateriais != 0 || aulas[0].MateriaID != bdm.ID || aulas[0].TotalMateriais != 1 {
 		t.Fatalf("aulas: %+v", aulas)
 	}
 }
@@ -341,22 +397,37 @@ func TestProfessorNaoAcessaTurmaAlheia(t *testing.T) {
 	if len(a.turmas(s.Token)) != 0 {
 		t.Fatal("professor novo vê turmas alheias")
 	}
-	bd := turmaPorNome(t, a.turmas(a.login("prof@aulahub.dev")), "ADS-3A Noturno")
+	prof := a.login("prof@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	bdm := materiaPorNome(t, a.materias(prof, bd.ID), "Banco de Dados II")
 	p := esperarProblema(t, a.js("GET", "/turmas/"+bd.ID, s.Token, nil), 404, "NAO_ENCONTRADO")
 	if p.Detail != "Turma não encontrada." {
 		t.Fatal(p.Detail)
 	}
-	esperarProblema(t, a.js("GET", "/turmas/"+bd.ID+"/materiais", s.Token, nil), 404, "NAO_ENCONTRADO")
-	esperarProblema(t, a.js("PUT", "/turmas/"+bd.ID, s.Token, map[string]string{"nome": "X1", "disciplina": "Y1", "periodo": "2026.1"}), 404, "NAO_ENCONTRADO")
-	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", s.Token, map[string]string{"tipo": "OUTRO", "titulo": "Invasão"}), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/turmas/"+bd.ID+"/materias", s.Token, nil), 404, "NAO_ENCONTRADO")
+	p = esperarProblema(t, a.js("GET", "/materias/"+bdm.ID, s.Token, nil), 404, "NAO_ENCONTRADO")
+	if p.Detail != "Matéria não encontrada." {
+		t.Fatal(p.Detail)
+	}
+	esperarProblema(t, a.js("GET", "/materias/"+bdm.ID+"/materiais", s.Token, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/materias/"+bdm.ID+"/aulas", s.Token, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("PUT", "/turmas/"+bd.ID, s.Token, map[string]string{"nome": "X1", "periodo": "2026.1"}), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.multipart("/materias/"+bdm.ID+"/materiais", s.Token, map[string]string{"tipo": "OUTRO", "titulo": "Invasão"}), 404, "NAO_ENCONTRADO")
+	// as rotas antigas por turma não existem mais
+	if r := a.js("GET", "/turmas/"+bd.ID+"/materiais", prof, nil); r.status == 200 {
+		t.Fatal("GET /turmas/{id}/materiais ainda responde")
+	}
+	if r := a.js("GET", "/turmas/"+bd.ID+"/aulas", prof, nil); r.status == 200 {
+		t.Fatal("GET /turmas/{id}/aulas ainda responde")
+	}
 }
 
 func TestAlunoTentandoAcaoDeProfessor(t *testing.T) {
 	a := novoAmbiente(t)
 	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
-	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	bd := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
 	var arquivado servico.Material
-	for _, m := range a.materiais(prof, turmaPorNome(t, a.turmas(prof), "ADS-2B Matutino").ID, "?status=ARQUIVADO") {
+	for _, m := range a.materiais(prof, a.materiaDoSeed(prof, "ADS-3A Noturno", "Engenharia de Software").ID, "?status=ARQUIVADO") {
 		arquivado = m
 	}
 	pub := a.materiais(aluno, bd.ID, "")[0]
@@ -364,26 +435,37 @@ func TestAlunoTentandoAcaoDeProfessor(t *testing.T) {
 	esperarProblema(t, a.js("DELETE", "/materiais/"+pub.ID, aluno, nil), 403, "SEM_PERMISSAO")
 	// material arquivado é invisível ao aluno → 404 antes do 403
 	esperarProblema(t, a.js("POST", "/materiais/"+arquivado.ID+"/publicar", aluno, nil), 404, "NAO_ENCONTRADO")
-	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", aluno, map[string]string{"tipo": "OUTRO", "titulo": "Do aluno", "acao": "PUBLICAR"}, parte{"a.pdf", pdfMinimo}), 403, "SEM_PERMISSAO")
-	esperarProblema(t, a.js("POST", "/turmas", aluno, map[string]string{"nome": "Nova", "disciplina": "Dd", "periodo": "2026.2"}), 403, "SEM_PERMISSAO")
-	esperarProblema(t, a.js("POST", "/turmas/"+bd.ID+"/aulas", aluno, map[string]any{"dataAula": "2026-01-01", "numero": 9, "titulo": "Aula"}), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", aluno, map[string]string{"tipo": "OUTRO", "titulo": "Do aluno", "acao": "PUBLICAR"}, parte{"a.pdf", pdfMinimo}), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.js("POST", "/turmas", aluno, map[string]string{"nome": "Nova", "periodo": "2026.2"}), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.js("POST", "/materias/"+bd.ID+"/aulas", aluno, map[string]any{"dataAula": "2026-01-01", "numero": 9, "titulo": "Aula"}), 403, "SEM_PERMISSAO")
 }
 
 func TestTurmaCodigoEAulas(t *testing.T) {
 	a := novoAmbiente(t)
 	prof := a.login("prof@aulahub.dev")
-	r := a.js("POST", "/turmas", prof, map[string]string{"nome": "Nova Turma", "disciplina": "Redes", "periodo": "2026.3"})
+	r := a.js("POST", "/turmas", prof, map[string]string{"nome": "Nova Turma", "periodo": "2026.3"})
 	p := esperarProblema(t, r, 422, "VALIDACAO")
 	if p.Errors[0].Field != "periodo" {
 		t.Fatalf("%+v", p)
 	}
-	r = a.js("POST", "/turmas", prof, map[string]string{"nome": "Nova Turma", "disciplina": "Redes", "periodo": "2026.2"})
+	r = a.js("POST", "/turmas", prof, map[string]string{"nome": "Nova Turma", "periodo": "2026.2"})
 	esperar(t, r, 201)
 	var turma servico.Turma
 	r.json(t, &turma)
-	if len(turma.CodigoConvite) != 6 || strings.ContainsAny(turma.CodigoConvite, "IO01") {
-		t.Fatalf("código: %q", turma.CodigoConvite)
+	if len(turma.CodigoConvite) != 6 || strings.ContainsAny(turma.CodigoConvite, "IO01") || turma.TotalMaterias != 0 {
+		t.Fatalf("turma: %+v", turma)
 	}
+	r = a.js("PUT", "/turmas/"+turma.ID, prof, map[string]string{"nome": "Turma Renomeada", "periodo": "2026.1"})
+	esperar(t, r, 200)
+	r.json(t, &turma)
+	if turma.Nome != "Turma Renomeada" || turma.Periodo != "2026.1" {
+		t.Fatalf("turma atualizada: %+v", turma)
+	}
+	var redes, so servico.Materia
+	r = a.js("POST", "/turmas/"+turma.ID+"/materias", prof, map[string]string{"nome": "Redes"})
+	esperar(t, r, 201)
+	r.json(t, &redes)
+	a.js("POST", "/turmas/"+turma.ID+"/materias", prof, map[string]string{"nome": "Sistemas Operacionais"}).json(t, &so)
 
 	r = a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Aluno Novo", "email": "an@x.com", "senha": "segredo1", "papel": "ALUNO"})
 	var s servico.Sessao
@@ -392,34 +474,57 @@ func TestTurmaCodigoEAulas(t *testing.T) {
 	esperar(t, a.js("POST", "/turmas/entrar", s.Token, map[string]string{"codigo": " " + strings.ToLower(turma.CodigoConvite)}), 200)
 	esperarProblema(t, a.js("POST", "/turmas/entrar", prof, map[string]string{"codigo": turma.CodigoConvite}), 403, "SEM_PERMISSAO")
 
-	esperar(t, a.js("POST", "/turmas/"+turma.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-01", "numero": 1, "titulo": "Primeira"}), 201)
-	esperarProblema(t, a.js("POST", "/turmas/"+turma.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-08", "numero": 1, "titulo": "Repetida"}), 409, "CONFLITO")
-	esperarProblema(t, a.js("POST", "/turmas/"+turma.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-08", "numero": 1.5, "titulo": "Fração"}), 422, "VALIDACAO")
+	r = a.js("POST", "/materias/"+redes.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-01", "numero": 1, "titulo": "Primeira"})
+	esperar(t, r, 201)
+	var aula servico.Aula
+	r.json(t, &aula)
+	if aula.MateriaID != redes.ID || aula.TurmaID != turma.ID {
+		t.Fatalf("aula: %+v", aula)
+	}
+	p = esperarProblema(t, a.js("POST", "/materias/"+redes.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-08", "numero": 1, "titulo": "Repetida"}), 409, "CONFLITO")
+	if p.Detail != "Já existe a aula 1 nesta matéria." {
+		t.Fatal(p.Detail)
+	}
+	esperarProblema(t, a.js("POST", "/materias/"+redes.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-08", "numero": 1.5, "titulo": "Fração"}), 422, "VALIDACAO")
+	// o número é único por matéria: a aula 1 de outra matéria da mesma turma é aceita
+	esperar(t, a.js("POST", "/materias/"+so.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-02", "numero": 1, "titulo": "Primeira de SO"}), 201)
+	// e mudar o número para um já usado na própria matéria dá 409
+	r = a.js("POST", "/materias/"+redes.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-09", "numero": 2, "titulo": "Segunda"})
+	esperar(t, r, 201)
+	var segunda servico.Aula
+	r.json(t, &segunda)
+	esperarProblema(t, a.js("PUT", "/aulas/"+segunda.ID, prof, map[string]any{"dataAula": "2026-03-09", "numero": 1, "titulo": "Segunda"}), 409, "CONFLITO")
+	if as := a.aulas(prof, so.ID); len(as) != 1 || as[0].Titulo != "Primeira de SO" {
+		t.Fatalf("aulas de SO: %+v", as)
+	}
+	if ts := a.turmas(prof); turmaPorNome(t, ts, "Turma Renomeada").TotalMaterias != 2 {
+		t.Fatal("totalMaterias não conta as matérias")
+	}
 }
 
 func TestUploadsInvalidos(t *testing.T) {
 	a := novoAmbiente(t)
 	prof := a.login("prof@aulahub.dev")
-	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	bd := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
 	campos := map[string]string{"tipo": "SLIDE", "titulo": "Slides novos"}
 	exe := append([]byte("MZ\x90\x00"), make([]byte, 64)...)
 
-	p := esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"virus.exe", exe}), 422, "VALIDACAO")
+	p := esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", prof, campos, parte{"virus.exe", exe}), 422, "VALIDACAO")
 	if p.Detail != "Arquivos .exe não são aceitos." || p.Errors[0].Field != "arquivos" {
 		t.Fatalf("%+v", p)
 	}
-	p = esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"slides.pdf", exe}), 422, "VALIDACAO")
+	p = esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", prof, campos, parte{"slides.pdf", exe}), 422, "VALIDACAO")
 	if !strings.Contains(p.Detail, "não corresponde") {
 		t.Fatal(p.Detail)
 	}
-	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"foto.png", []byte("não é png de verdade")}), 422, "VALIDACAO")
-	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"vazio.pdf", nil}), 422, "VALIDACAO")
-	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"semextensao", pdfMinimo}), 422, "VALIDACAO")
+	esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", prof, campos, parte{"foto.png", []byte("não é png de verdade")}), 422, "VALIDACAO")
+	esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", prof, campos, parte{"vazio.pdf", nil}), 422, "VALIDACAO")
+	esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", prof, campos, parte{"semextensao", pdfMinimo}), 422, "VALIDACAO")
 	var muitos []parte
 	for i := 0; i < 11; i++ {
 		muitos = append(muitos, parte{fmt.Sprintf("a%d.pdf", i), pdfMinimo})
 	}
-	p = esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, muitos...), 422, "VALIDACAO")
+	p = esperarProblema(t, a.multipart("/materias/"+bd.ID+"/materiais", prof, campos, muitos...), 422, "VALIDACAO")
 	if p.Detail != "Envie no máximo 10 arquivos por vez." {
 		t.Fatal(p.Detail)
 	}
@@ -427,8 +532,8 @@ func TestUploadsInvalidos(t *testing.T) {
 	if ents, _ := os.ReadDir(filepath.Join(a.dataDir, "tmp")); len(ents) != 0 {
 		t.Fatalf("temporários sobrando: %d", len(ents))
 	}
-	if n := a.contarBlobs("", ""); n != 10 {
-		t.Fatalf("anexos no banco: %d (seed tem 10)", n)
+	if n := a.contarBlobs("", ""); n != 11 {
+		t.Fatalf("anexos no banco: %d (seed tem 11)", n)
 	}
 	if n := a.arquivosNoDisco(""); n != 0 {
 		t.Fatalf("arquivos no disco: %d", n)
@@ -438,8 +543,8 @@ func TestUploadsInvalidos(t *testing.T) {
 func TestCicloDoMaterial(t *testing.T) {
 	a := novoAmbiente(t)
 	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
-	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
-	base := "/turmas/" + bd.ID + "/materiais"
+	bd := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
+	base := "/materias/" + bd.ID + "/materiais"
 
 	// publicar sem anexo nem link → 422
 	p := esperarProblema(t, a.multipart(base, prof, map[string]string{"tipo": "RESUMO_PROVA", "titulo": "Resumo P2", "acao": "PUBLICAR"}), 422, "VALIDACAO")
@@ -505,9 +610,8 @@ func TestCicloDoMaterial(t *testing.T) {
 func TestExcluirAula(t *testing.T) {
 	a := novoAmbiente(t)
 	prof := a.login("prof@aulahub.dev")
-	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
-	var aulas []servico.Aula
-	a.js("GET", "/turmas/"+bd.ID+"/aulas", prof, nil).json(t, &aulas)
+	bd := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
+	aulas := a.aulas(prof, bd.ID)
 
 	p := esperarProblema(t, a.js("DELETE", "/aulas/"+aulas[0].ID, prof, nil), 409, "CONFLITO")
 	if p.Detail != "Esta aula tem materiais publicados. Arquive-os antes de excluir a aula." {
@@ -580,7 +684,7 @@ func TestSalaDeApresentacao(t *testing.T) {
 	// isolamento nos dois sentidos
 	turmasSala := a.turmas(sp.Token)
 	turmasPrincipal := a.turmas(principal)
-	if len(turmasSala) != 3 {
+	if len(turmasSala) != 2 {
 		t.Fatalf("seed da sala: %d turmas", len(turmasSala))
 	}
 	for _, ts := range turmasSala {
@@ -594,7 +698,11 @@ func TestSalaDeApresentacao(t *testing.T) {
 	bdSala := turmaPorNome(t, turmasSala, "ADS-3A Noturno")
 	esperarProblema(t, a.js("GET", "/turmas/"+bdPrincipal.ID, sp.Token, nil), 404, "NAO_ENCONTRADO")
 	esperarProblema(t, a.js("GET", "/turmas/"+bdSala.ID, principal, nil), 404, "NAO_ENCONTRADO")
-	anexoPrincipal := a.materiais(principal, bdPrincipal.ID, "?tipo=RESUMO_PROVA")[0].Anexos[0].ID
+	bdmPrincipal := materiaPorNome(t, a.materias(principal, bdPrincipal.ID), "Banco de Dados II")
+	bdmSala := materiaPorNome(t, a.materias(sp.Token, bdSala.ID), "Banco de Dados II")
+	esperarProblema(t, a.js("GET", "/materias/"+bdmPrincipal.ID, sp.Token, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/materias/"+bdmSala.ID, principal, nil), 404, "NAO_ENCONTRADO")
+	anexoPrincipal := a.materiais(principal, bdmPrincipal.ID, "?tipo=RESUMO_PROVA")[0].Anexos[0].ID
 	esperarProblema(t, a.req("GET", "/anexos/"+anexoPrincipal+"/download", sp.Token, nil, ""), 404, "NAO_ENCONTRADO")
 	esperarProblema(t, a.js("POST", "/turmas/entrar", sa.Token, map[string]string{"codigo": bdPrincipal.CodigoConvite}), 404, "NAO_ENCONTRADO")
 	// visitante não tem senha: login no principal não funciona
@@ -602,11 +710,11 @@ func TestSalaDeApresentacao(t *testing.T) {
 
 	// upload na sala: pequeno vai para o banco, grande para o diretório da sala
 	a.svc.LimiteBlob = 1024
-	r = a.multipart("/turmas/"+bdSala.ID+"/materiais", sp.Token, map[string]string{"tipo": "OUTRO", "titulo": "Da sala", "acao": "PUBLICAR"},
+	r = a.multipart("/materias/"+bdmSala.ID+"/materiais", sp.Token, map[string]string{"tipo": "OUTRO", "titulo": "Da sala", "acao": "PUBLICAR"},
 		parte{"sala.pdf", pdfMinimo}, parte{"grande.pdf", pdfGrande(4096)})
 	esperar(t, r, 201)
 	dirSala := filepath.Join(a.dataDir, "arquivos", sala.Token)
-	if n := a.contarBlobs(sala.Token, ""); n != 11 {
+	if n := a.contarBlobs(sala.Token, ""); n != 12 {
 		t.Fatalf("anexos da sala no banco: %d", n)
 	}
 	if n := a.arquivosNoDisco(sala.Token); n != 1 {
@@ -633,7 +741,7 @@ func TestSalaDeApresentacao(t *testing.T) {
 		t.Fatalf("anexos da sala continuam no banco: %d", n)
 	}
 	// principal intacto
-	if len(a.turmas(principal)) != 3 {
+	if len(a.turmas(principal)) != 2 {
 		t.Fatal("encerrar a sala afetou o principal")
 	}
 }
@@ -688,10 +796,10 @@ func TestArmazenamentoHibrido(t *testing.T) {
 	a := novoAmbiente(t)
 	a.svc.LimiteBlob = 1024
 	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
-	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	bd := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
 	grande := pdfGrande(4096)
 
-	r := a.multipart("/turmas/"+bd.ID+"/materiais", prof, map[string]string{"tipo": "SLIDE", "titulo": "Híbrido", "acao": "PUBLICAR"},
+	r := a.multipart("/materias/"+bd.ID+"/materiais", prof, map[string]string{"tipo": "SLIDE", "titulo": "Híbrido", "acao": "PUBLICAR"},
 		parte{"pequeno.pdf", pdfMinimo}, parte{"grande.pdf", grande})
 	esperar(t, r, 201)
 	var m servico.Material
@@ -740,5 +848,159 @@ func TestArmazenamentoHibrido(t *testing.T) {
 	esperar(t, a.js("DELETE", "/materiais/"+m.ID, prof, nil), 204)
 	if a.contarBlobs("", peq.ID) != 0 {
 		t.Fatal("BLOB do material excluído continua no banco")
+	}
+}
+
+func TestCrudDeMateria(t *testing.T) {
+	a := novoAmbiente(t)
+	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	si := turmaPorNome(t, a.turmas(prof), "SI-4A Noturno")
+	base := "/turmas/" + bd.ID + "/materias"
+
+	// validações
+	p := esperarProblema(t, a.js("POST", base, prof, map[string]string{"nome": " x "}), 422, "VALIDACAO")
+	if p.Errors[0].Field != "nome" {
+		t.Fatalf("%+v", p)
+	}
+	esperarProblema(t, a.js("POST", base, prof, map[string]string{"nome": strings.Repeat("a", 121)}), 422, "VALIDACAO")
+	p = esperarProblema(t, a.js("POST", base, prof, map[string]string{"nome": "Redes", "descricao": strings.Repeat("d", 2001)}), 422, "VALIDACAO")
+	if p.Errors[0].Field != "descricao" {
+		t.Fatalf("%+v", p)
+	}
+	// nome único na turma sem diferenciar caixa
+	p = esperarProblema(t, a.js("POST", base, prof, map[string]string{"nome": "  banco de dados ii "}), 409, "CONFLITO")
+	if p.Detail != "Já existe uma matéria com este nome nesta turma." {
+		t.Fatal(p.Detail)
+	}
+	// o mesmo nome em outra turma é aceito
+	esperar(t, a.js("POST", "/turmas/"+si.ID+"/materias", prof, map[string]string{"nome": "Banco de Dados II"}), 201)
+
+	// aluno da turma: 403; aluno de outra turma: 404
+	esperarProblema(t, a.js("POST", base, aluno, map[string]string{"nome": "Do aluno"}), 403, "SEM_PERMISSAO")
+	r := a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Aluno Alheio", "email": "alheio@x.com", "senha": "segredo1", "papel": "ALUNO"})
+	esperar(t, r, 201)
+	var alheio servico.Sessao
+	r.json(t, &alheio)
+	esperarProblema(t, a.js("POST", base, alheio.Token, map[string]string{"nome": "Invasão"}), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", base, alheio.Token, nil), 404, "NAO_ENCONTRADO")
+
+	// criar
+	r = a.js("POST", base, prof, map[string]string{"nome": " Algoritmos ", "descricao": " Estruturas de dados "})
+	esperar(t, r, 201)
+	var m servico.Materia
+	r.json(t, &m)
+	if m.Nome != "Algoritmos" || m.Descricao != "Estruturas de dados" || m.TurmaID != bd.ID || m.TotalAulas != 0 || m.TotalMateriais != 0 || m.CriadaEm == "" {
+		t.Fatalf("%+v", m)
+	}
+	ms := a.materias(aluno, bd.ID)
+	if len(ms) != 3 || ms[0].Nome != "Algoritmos" {
+		t.Fatalf("aluno deveria ver a nova matéria primeiro (ordem por nome): %+v", ms)
+	}
+	esperarProblema(t, a.js("PUT", "/materias/"+m.ID, alheio.Token, map[string]string{"nome": "X"}), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/materias/"+m.ID, alheio.Token, nil), 404, "NAO_ENCONTRADO")
+
+	// atualizar: o próprio nome (mudando a caixa) é aceito; o de outra matéria não
+	esperarProblema(t, a.js("PUT", "/materias/"+m.ID, prof, map[string]string{"nome": "ENGENHARIA DE SOFTWARE"}), 409, "CONFLITO")
+	esperarProblema(t, a.js("PUT", "/materias/"+m.ID, aluno, map[string]string{"nome": "Algoritmos I"}), 403, "SEM_PERMISSAO")
+	r = a.js("PUT", "/materias/"+m.ID, prof, map[string]string{"nome": "ALGORITMOS"})
+	esperar(t, r, 200)
+	m = servico.Materia{}
+	r.json(t, &m)
+	if m.Nome != "ALGORITMOS" || m.Descricao != "" {
+		t.Fatalf("%+v", m)
+	}
+
+	// excluir: aluno 403, professor 204, depois 404
+	esperarProblema(t, a.js("DELETE", "/materias/"+m.ID, aluno, nil), 403, "SEM_PERMISSAO")
+	esperar(t, a.js("DELETE", "/materias/"+m.ID, prof, nil), 204)
+	esperarProblema(t, a.js("GET", "/materias/"+m.ID, prof, nil), 404, "NAO_ENCONTRADO")
+	if len(a.materias(prof, bd.ID)) != 2 {
+		t.Fatal("matéria excluída continua na lista")
+	}
+}
+
+func TestExcluirMateria(t *testing.T) {
+	a := novoAmbiente(t)
+	a.svc.LimiteBlob = 1024
+	prof := a.login("prof@aulahub.dev")
+	bdm := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
+
+	p := esperarProblema(t, a.js("DELETE", "/materias/"+bdm.ID, prof, nil), 409, "CONFLITO")
+	if p.Detail != "Esta matéria tem materiais publicados. Arquive-os antes de excluir a matéria." {
+		t.Fatal(p.Detail)
+	}
+
+	// matéria nova com aula, rascunho com anexo no banco e no disco, e um arquivado
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	var m servico.Materia
+	a.js("POST", "/turmas/"+bd.ID+"/materias", prof, map[string]string{"nome": "Temporária"}).json(t, &m)
+	var aula servico.Aula
+	a.js("POST", "/materias/"+m.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-01", "numero": 1, "titulo": "Única"}).json(t, &aula)
+	r := a.multipart("/materias/"+m.ID+"/materiais", prof, map[string]string{"tipo": "SLIDE", "titulo": "Rascunho", "aulaId": aula.ID},
+		parte{"pequeno.pdf", pdfMinimo}, parte{"grande.pdf", pdfGrande(4096)})
+	esperar(t, r, 201)
+	var rasc servico.Material
+	r.json(t, &rasc)
+	if rasc.MateriaID != m.ID || rasc.TurmaID != bd.ID || rasc.AulaID != aula.ID {
+		t.Fatalf("%+v", rasc)
+	}
+	r = a.multipart("/materias/"+m.ID+"/materiais", prof, map[string]string{"tipo": "LINK", "titulo": "Publicado", "linkExterno": "https://x.com", "acao": "PUBLICAR"})
+	esperar(t, r, 201)
+	var pub servico.Material
+	r.json(t, &pub)
+	esperarProblema(t, a.js("DELETE", "/materias/"+m.ID, prof, nil), 409, "CONFLITO")
+	esperar(t, a.js("POST", "/materiais/"+pub.ID+"/arquivar", prof, nil), 200)
+
+	peq, grd := rasc.Anexos[0], rasc.Anexos[1]
+	arqGrande := filepath.Join(a.dataDir, "arquivos", "_principal", grd.ID)
+	if a.contarBlobs("", peq.ID) != 1 {
+		t.Fatal("pequeno deveria estar no banco")
+	}
+	if _, err := os.Stat(arqGrande); err != nil {
+		t.Fatal("grande deveria estar no disco")
+	}
+	antes := bd.TotalMateriais
+
+	esperar(t, a.js("DELETE", "/materias/"+m.ID, prof, nil), 204)
+	esperarProblema(t, a.js("GET", "/materias/"+m.ID, prof, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/materiais/"+rasc.ID, prof, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/materiais/"+pub.ID, prof, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("PUT", "/aulas/"+aula.ID, prof, map[string]any{"dataAula": "2026-03-01", "numero": 1, "titulo": "Única"}), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.req("GET", "/anexos/"+peq.ID+"/download", prof, nil, ""), 404, "NAO_ENCONTRADO")
+	if a.contarBlobs("", peq.ID) != 0 {
+		t.Fatal("BLOB da matéria excluída continua no banco")
+	}
+	if _, err := os.Stat(arqGrande); !os.IsNotExist(err) {
+		t.Fatal("arquivo da matéria excluída continua no disco")
+	}
+	if depois := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno"); depois.TotalMateriais != antes || depois.TotalMaterias != 2 {
+		t.Fatalf("turma depois da exclusão: %+v", depois)
+	}
+}
+
+func TestAulaDeOutraMateria(t *testing.T) {
+	a := novoAmbiente(t)
+	prof := a.login("prof@aulahub.dev")
+	bdm := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
+	es := a.materiaDoSeed(prof, "ADS-3A Noturno", "Engenharia de Software")
+	aulaES := a.aulas(prof, es.ID)[0]
+	aulaBD := a.aulas(prof, bdm.ID)[0]
+
+	p := esperarProblema(t, a.multipart("/materias/"+bdm.ID+"/materiais", prof, map[string]string{"tipo": "OUTRO", "titulo": "Fora da matéria", "aulaId": aulaES.ID}), 422, "VALIDACAO")
+	if p.Detail != "Aula não pertence a esta matéria." || p.Errors[0].Field != "aulaId" {
+		t.Fatalf("%+v", p)
+	}
+	r := a.multipart("/materias/"+bdm.ID+"/materiais", prof, map[string]string{"tipo": "OUTRO", "titulo": "Na matéria", "aulaId": aulaBD.ID})
+	esperar(t, r, 201)
+	var m servico.Material
+	r.json(t, &m)
+	esperarProblema(t, a.js("PUT", "/materiais/"+m.ID, prof, map[string]string{"tipo": "OUTRO", "titulo": "Na matéria", "aulaId": aulaES.ID}), 422, "VALIDACAO")
+	// filtros continuam valendo dentro da matéria
+	if ms := a.materiais(prof, bdm.ID, "?aulaId="+aulaBD.ID); len(ms) != 2 {
+		t.Fatalf("materiais da aula 1: %d", len(ms))
+	}
+	if ms := a.materiais(prof, es.ID, "?q=resumo"); len(ms) != 0 {
+		t.Fatal("busca vazou materiais de outra matéria")
 	}
 }

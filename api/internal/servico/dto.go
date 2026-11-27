@@ -48,25 +48,49 @@ type PessoaResumo struct {
 type Turma struct {
 	ID             string          `json:"id"`
 	Nome           string          `json:"nome"`
-	Disciplina     string          `json:"disciplina"`
 	Periodo        string          `json:"periodo"`
 	CodigoConvite  string          `json:"codigoConvite,omitempty"`
 	Professores    []PessoaResumo  `json:"professores"`
 	TotalAlunos    int             `json:"totalAlunos"`
+	TotalMaterias  int             `json:"totalMaterias"`
 	TotalMateriais int             `json:"totalMateriais"`
 	CriadaEm       string          `json:"criadaEm"`
 	Alunos         *[]PessoaResumo `json:"alunos,omitempty"`
 }
 
 type TurmaInput struct {
-	Nome       string `json:"nome"`
-	Disciplina string `json:"disciplina"`
-	Periodo    string `json:"periodo"`
+	Nome    string `json:"nome"`
+	Periodo string `json:"periodo"`
+}
+
+// TurmaResumo é a turma embutida em MateriaDetalhe.
+type TurmaResumo struct {
+	ID      string `json:"id"`
+	Nome    string `json:"nome"`
+	Periodo string `json:"periodo"`
+}
+
+// Materia serve para Materia e MateriaDetalhe (Turma só no detalhe).
+type Materia struct {
+	ID             string       `json:"id"`
+	TurmaID        string       `json:"turmaId"`
+	Nome           string       `json:"nome"`
+	Descricao      string       `json:"descricao,omitempty"`
+	TotalAulas     int          `json:"totalAulas"`
+	TotalMateriais int          `json:"totalMateriais"`
+	CriadaEm       string       `json:"criadaEm"`
+	Turma          *TurmaResumo `json:"turma,omitempty"`
+}
+
+type MateriaInput struct {
+	Nome      string `json:"nome"`
+	Descricao string `json:"descricao"`
 }
 
 type Aula struct {
 	ID             string `json:"id"`
 	TurmaID        string `json:"turmaId"`
+	MateriaID      string `json:"materiaId"`
 	DataAula       string `json:"dataAula"`
 	Numero         int64  `json:"numero"`
 	Titulo         string `json:"titulo"`
@@ -93,6 +117,7 @@ type Anexo struct {
 type Material struct {
 	ID           string       `json:"id"`
 	TurmaID      string       `json:"turmaId"`
+	MateriaID    string       `json:"materiaId"`
 	AulaID       string       `json:"aulaId,omitempty"`
 	Tipo         string       `json:"tipo"`
 	Titulo       string       `json:"titulo"`

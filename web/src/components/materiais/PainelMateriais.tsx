@@ -1,9 +1,8 @@
-// [Subagent C] Painel de materiais de uma turma, embutido em TurmaDetalhe (subagent B).
+// Painel de materiais de uma matéria, embutido em MateriaDetalhe.
 import { useQuery } from '@tanstack/react-query'
 import { FolderOpen, Plus, Search, X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useAuth } from '../../auth/AuthProvider'
 import { api } from '../../api/client'
 import { mensagemDeErro } from '../../api/errors'
 import {
@@ -12,7 +11,7 @@ import {
   type FiltrosMaterial,
   type StatusMaterial,
   type TipoMaterial,
-  type TurmaDetalhe,
+  type MateriaDetalhe,
 } from '../../api/types'
 import { ROTULO_STATUS, ROTULO_TIPO } from '../../lib/formatos'
 import { Botao, CaixaErro, Carregando, Input, Select, Vazio } from '../ui'
@@ -22,7 +21,9 @@ import { ModalNovoMaterial } from './ModalNovoMaterial'
 import { useBaixarAnexo } from './useBaixarAnexo'
 
 export interface PainelMateriaisProps {
-  turma: TurmaDetalhe
+  materia: MateriaDetalhe
+  /** Professor da turma: cria materiais e filtra por status. */
+  podeEditar: boolean
 }
 
 function useDebounce<T>(valor: T, ms = 250): T {
@@ -35,8 +36,7 @@ function useDebounce<T>(valor: T, ms = 250): T {
 }
 
 /** Lê o parâmetro de URL `?aula=<aulaId>` para filtrar por aula. */
-export function PainelMateriais({ turma }: PainelMateriaisProps) {
-  const { ehProfessor } = useAuth()
+export function PainelMateriais({ materia, podeEditar: ehProfessor }: PainelMateriaisProps) {
   const id = useId()
   const [params, setParams] = useSearchParams()
   const aulaId = params.get('aula') ?? ''
@@ -47,7 +47,7 @@ export function PainelMateriais({ turma }: PainelMateriaisProps) {
   const [novoAberto, setNovoAberto] = useState(false)
   const { baixar, baixandoId } = useBaixarAnexo()
 
-  const aulas = useQuery({ queryKey: ['aulas', turma.id], queryFn: () => api.aulas.listar(turma.id) })
+  const aulas = useQuery({ queryKey: ['aulas', materia.id], queryFn: () => api.aulas.listar(materia.id) })
   const listaAulas = useMemo(
     () => [...(aulas.data ?? [])].sort((a, b) => a.numero - b.numero),
     [aulas.data],
@@ -64,8 +64,8 @@ export function PainelMateriais({ turma }: PainelMateriaisProps) {
   }, [aulaId, tipo, status, q, ehProfessor])
 
   const materiais = useQuery({
-    queryKey: ['materiais', turma.id, filtros],
-    queryFn: () => api.materiais.listar(turma.id, filtros),
+    queryKey: ['materiais', materia.id, filtros],
+    queryFn: () => api.materiais.listar(materia.id, filtros),
     placeholderData: (anterior) => anterior,
   })
 
@@ -248,7 +248,8 @@ export function PainelMateriais({ turma }: PainelMateriaisProps) {
         <ModalNovoMaterial
           aberto={novoAberto}
           aoFechar={() => setNovoAberto(false)}
-          turmaId={turma.id}
+          turmaId={materia.turmaId}
+          materiaId={materia.id}
           aulas={listaAulas}
           aulaInicial={aulaId || undefined}
         />

@@ -3,6 +3,7 @@ import { RotaProtegida, SomenteDeslogado } from './auth/RotaProtegida'
 import { Layout } from './components/Layout'
 import Apresentacao from './pages/Apresentacao'
 import Login from './pages/Login'
+import MateriaDetalhe from './pages/MateriaDetalhe'
 import MaterialDetalhe from './pages/MaterialDetalhe'
 import NaoEncontrada from './pages/NaoEncontrada'
 import SalaEntrar from './pages/SalaEntrar'
@@ -26,6 +27,7 @@ export default function App() {
           <Route path="/" element={<Navigate to="/turmas" replace />} />
           <Route path="/turmas" element={<Turmas />} />
           <Route path="/turmas/:turmaId" element={<TurmaDetalhe />} />
+          <Route path="/materias/:materiaId" element={<MateriaDetalhe />} />
           <Route path="/materiais/:materialId" element={<MaterialDetalhe />} />
         </Route>
       </Route>
