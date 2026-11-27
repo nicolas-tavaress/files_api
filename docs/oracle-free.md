@@ -6,6 +6,27 @@ Resultado: o AulaHub em `https://<seu-ip>.sslip.io`, com HTTPS, ligado 24h, com 
 
 > Sem cartão? Use o [túnel Cloudflare](../README.md#apresentar-com-link-público) num computador que fique ligado (casa, laboratório). Grátis e sem conta, mas o link muda a cada reinício.
 
+## 0. Custos: como ficar no zero
+
+- Conta nova é **Free Tier**: US$ 300 de crédito por 30 dias (trial) mais os recursos **Always Free**, que não expiram.
+- O cartão serve só para verificação. A Oracle só cobra depois de um **upgrade para Pay As You Go**. **Não faça upgrade.**
+- Use apenas o que tiver o selo **"Always Free-eligible"** no console, sempre na sua **região home** (a escolhida no cadastro).
+- Quando o trial acaba, o que foi pago com o crédito é recolhido e os recursos Always Free continuam. Se as instâncias A1 somarem mais de 2 OCPUs ou 12 GB nesse momento, **todas** as A1 são desativadas e apagadas em 30 dias. Fique dentro do limite desde o início.
+
+| Recurso | Grátis para sempre | Para o AulaHub |
+|---|---|---|
+| VM Ampere `VM.Standard.A1.Flex` | 2 OCPUs + 12 GB no total (1.500 OCPU-h e 9.000 GB-h/mês) | **1 OCPU, 6 GB** (recomendado) |
+| VM AMD `VM.Standard.E2.1.Micro` | até 2, cada uma com 1/8 OCPU e 1 GB | funciona, mas o build do Docker fica muito lento |
+| Disco (boot + block) | 200 GB no total, 5 backups | boot padrão (~50 GB) |
+| Saída de rede | 10 TB/mês | sobra |
+| VCNs | 2 | 1 |
+
+- **Capacity type**: deixe o padrão (on-demand). Não use preemptible, dedicated host nem capacity reservation.
+- **Instância ociosa**: a Oracle pode recolher VMs Always Free quando, durante 7 dias, CPU (percentil 95), rede e memória (no A1) ficam abaixo de 20%. Um site pouco usado pode cair nessa regra. Faça backups periódicos (`./scripts/backup.sh`) e guarde-os fora da VM. Se ela for recolhida, recrie seguindo este guia e restaure o backup.
+- Para conferir: limites e uso em *Governance & Administration → Tenancy Management → Limits, Quotas and Usage*; custo em *Billing & Cost Management → Cost Analysis*, que deve ficar em zero.
+
+Fontes: [Always Free Resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) e [Oracle Cloud Free Tier](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm).
+
 ## 1. Criar a rede (VCN)
 
 O console mostra VCN, sub-rede, gateway e VNIC, mas não é preciso criar cada peça à mão: um assistente cria tudo de uma vez, sem custo.
@@ -32,7 +53,8 @@ O console mostra VCN, sub-rede, gateway e VNIC, mas não é preciso criar cada p
 
 1. **Compute → Instances → Create instance**:
    - Image: **Canonical Ubuntu 24.04**.
-   - Shape: **Ampere (VM.Standard.A1.Flex)**, 1 OCPU e 6 GB de RAM (selo *Always Free-eligible*). Se faltar capacidade na região, tente de novo mais tarde ou use **VM.Standard.E2.1.Micro**.
+   - Shape: **Ampere (VM.Standard.A1.Flex)**, 1 OCPU e 6 GB de RAM (selo *Always Free-eligible*). Se aparecer "Out of host capacity", tente de novo mais tarde ou use **VM.Standard.E2.1.Micro**.
+   - Capacity type: **On-demand** (padrão). Boot volume: tamanho padrão.
    - **Networking / Primary VNIC**: *Select existing virtual cloud network* → `aulahub-vcn`; *Subnet* → **public subnet-aulahub-vcn** (a pública, não a privada); marque **Automatically assign public IPv4 address**.
    - SSH keys: baixe a chave privada (ou cole a sua pública).
 2. A **VNIC** é a placa de rede da VM; a principal é criada junto com a instância. Na página da instância, confira em *Primary VNIC* o **Public IPv4 address** e anote o IP.
