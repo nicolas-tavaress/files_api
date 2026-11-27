@@ -77,32 +77,61 @@ sudo netfilter-persistent save
 
 ## 4. Instalar Docker e subir o AulaHub
 
-Na **VM.Standard.E2.1.Micro** (1 GB de RAM) o build do Docker fica sem memória. Crie antes 4 GB de swap; ele usa o disco grátis e não gera custo. No A1 não precisa.
+Todos os comandos abaixo rodam **dentro da VM**: o prompt deve mostrar `ubuntu@...:~$`.
+
+### 4.1 Swap (só na VM.Standard.E2.1.Micro)
+
+Com 1 GB de RAM, o build do Docker fica sem memória. Crie 4 GB ou mais de swap. Ele usa o disco grátis e não gera custo. No A1 não precisa.
 
 ```bash
 sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile
 sudo mkswap /swapfile && sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+free -m    # a linha "Swap" deve mostrar ~4096
 ```
+
+### 4.2 Instalar o Docker
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker ubuntu && newgrp docker
+sudo usermod -aG docker ubuntu
+exit
+```
 
+O `exit` é necessário: só numa nova conexão o usuário passa a fazer parte do grupo `docker`. Conecte de novo (`ssh -i <chave> ubuntu@<IP>`) e confira com `docker ps`, que deve mostrar uma tabela vazia, sem "permission denied".
+
+### 4.3 Baixar o projeto e configurar
+
+```bash
 git clone https://github.com/nicolas-tavaress/files_api.git aulahub && cd aulahub
-# Troque os pontos do IP por hífens: 129.151.10.20 -> 129-151-10-20.sslip.io
-DOMINIO=129-151-10-20.sslip.io docker compose --profile servidor up -d --build
+printf 'DOMINIO=<ip-com-hifens>.sslip.io\nAULAHUB_SEED=false\n' > .env
+cat .env
 ```
 
-O primeiro build leva alguns minutos. O Caddy obtém o certificado HTTPS sozinho. Abra `https://129-151-10-20.sslip.io`.
+- `DOMINIO`: o IP público com hífens no lugar dos pontos. Por exemplo, `129.151.10.20` vira `129-151-10-20.sslip.io`. O `sslip.io` é um DNS gratuito que resolve esse nome para o próprio IP, sem cadastro. Para um nome fixo, crie um subdomínio grátis no https://www.duckdns.org apontando para o IP e use `DOMINIO=aulahub.duckdns.org`.
+- `AULAHUB_SEED=false`: o banco começa vazio, sem as contas de exemplo, cuja senha está publicada neste repositório. Cada pessoa cria a própria conta. O modo apresentação continua com os dados de exemplo.
 
-> `sslip.io` é um DNS gratuito que resolve `<ip>.sslip.io` para o próprio IP, sem cadastro. Se quiser um nome fixo, crie um subdomínio grátis no https://www.duckdns.org apontando para o IP e use `DOMINIO=aulahub.duckdns.org`.
+### 4.4 Subir
 
-Para não precisar repetir `DOMINIO`, crie um arquivo `.env` na pasta:
-
+```bash
+docker compose --profile servidor up -d --build
+docker compose logs -f        # Ctrl+C para sair dos logs; o app continua rodando
 ```
-DOMINIO=129-151-10-20.sslip.io
+
+O build leva de 10 a 20 minutos na Micro e de 3 a 5 no A1. Quando terminar:
+
+```bash
+docker compose --profile servidor ps   # app "healthy" e caddy "Up"
 ```
+
+### 4.5 Testar
+
+Abra `https://<ip-com-hifens>.sslip.io`. O Caddy obtém o certificado HTTPS sozinho na primeira visita, o que pode levar alguns segundos.
+
+Se não abrir:
+- A security list da VCN tem as regras de entrada 80 e 443 (passo 1.4)?
+- Em `sudo iptables -S INPUT`, os `ACCEPT` das portas 80 e 443 aparecem **antes** do `REJECT`?
+- `docker compose logs caddy` mostra algum erro de certificado? O certificado só sai se as portas 80 e 443 estiverem abertas para a internet.
 
 ## 5. Atualizar, backup e logs
 
