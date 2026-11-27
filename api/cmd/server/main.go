@@ -31,11 +31,14 @@ func main() {
 
 func rodar(log *slog.Logger) error {
 	cfg := config.Load()
-	if cfg.SegredoGerado {
-		log.Warn("AULAHUB_JWT_SECRET ausente: usando segredo aleatório; sessões não sobrevivem a reinícios")
-	}
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return err
+	}
+	if err := cfg.CarregarSegredo(); err != nil {
+		return err
+	}
+	if cfg.SegredoGerado {
+		log.Info("segredo JWT criado em jwt.secret dentro do diretório de dados")
 	}
 	st, err := store.Abrir(filepath.Join(cfg.DataDir, "aulahub.db"))
 	if err != nil {
@@ -51,7 +54,9 @@ func rodar(log *slog.Logger) error {
 	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer parar()
 
-	if semeou, err := svc.SemearPrincipal(ctx); err != nil {
+	if os.Getenv("AULAHUB_SEED") == "false" {
+		log.Info("AULAHUB_SEED=false: espaço principal sem dados nem contas de exemplo")
+	} else if semeou, err := svc.SemearPrincipal(ctx); err != nil {
 		return err
 	} else if semeou {
 		log.Info("espaço principal populado com dados de exemplo")
@@ -80,7 +85,7 @@ func rodar(log *slog.Logger) error {
 	}
 	erros := make(chan error, 1)
 	go func() {
-		log.Info("API ouvindo", "addr", cfg.Addr, "dataDir", cfg.DataDir)
+		log.Info("API ouvindo", "addr", cfg.Addr, "dataDir", cfg.DataDir, "webDir", cfg.WebDir, "trustProxy", cfg.TrustProxy)
 		erros <- srv.ListenAndServe()
 	}()
 	select {

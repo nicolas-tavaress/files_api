@@ -1,4 +1,4 @@
-.PHONY: dev api web test build
+.PHONY: dev api web test build docker apresentar backup
 
 export PATH := $(HOME)/.local/go/bin:$(HOME)/go/bin:$(PATH)
 
@@ -18,3 +18,12 @@ test:  ## testes da API e typecheck do front
 build: ## binário da API e build do front
 	cd api && go build -o bin/aulahub ./cmd/server
 	cd web && npx vite build
+
+docker: ## sobe o container em http://localhost:8080
+	docker compose up -d --build
+
+apresentar: ## container + link público (Cloudflare) para a apresentação
+	./scripts/apresentar.sh
+
+backup: ## copia banco e arquivos do container para backups/
+	./scripts/backup.sh

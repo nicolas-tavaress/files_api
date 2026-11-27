@@ -78,9 +78,7 @@ func Novo(svc *servico.Servico, disco *arquivos.Disco, cfg config.Config, log *s
 	rota("DELETE /materiais/{id}/anexos/{anexoId}", auth(a.removerAnexo))
 	rota("GET /anexos/{id}/download", auth(a.baixarAnexo))
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		escreverProblema(w, http.StatusNotFound, servico.CodNaoEncontrado, "Rota não encontrada.", "")
-	})
+	mux.Handle("/", spa(cfg.WebDir))
 	return a.base(mux)
 }
 

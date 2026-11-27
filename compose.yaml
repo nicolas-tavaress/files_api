@@ -1,0 +1,54 @@
+# AulaHub em qualquer máquina com Docker.
+#
+#   docker compose up -d --build                 # só o app em http://<ip-da-maquina>:8080
+#   docker compose --profile tunel up -d --build # + link público https://*.trycloudflare.com
+#   DOMINIO=1-2-3-4.sslip.io docker compose --profile servidor up -d --build  # + HTTPS (VM)
+
+services:
+  app:
+    build: .
+    image: aulahub:local
+    restart: unless-stopped
+    environment:
+      AULAHUB_TRUST_PROXY: "true"
+      # Opcional: defina para fixar o segredo das sessões (senão é gerado em /data/jwt.secret).
+      AULAHUB_JWT_SECRET: ${AULAHUB_JWT_SECRET:-}
+      # false = banco começa vazio, sem as contas de exemplo (senha pública). Vale só na 1ª subida.
+      AULAHUB_SEED: ${AULAHUB_SEED:-true}
+    volumes:
+      - aulahub-data:/data
+    ports:
+      - "${AULAHUB_PORTA:-8080}:8080"
+
+  # Link público gratuito, sem conta: o endereço aparece no log e muda a cada subida.
+  tunel:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: [tunel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://app:8080
+    depends_on:
+      app:
+        condition: service_healthy
+
+  # HTTPS automático (Let's Encrypt) para a VM gratuita. Exige DOMINIO apontando para ela.
+  caddy:
+    image: caddy:2.10-alpine
+    profiles: [servidor]
+    restart: unless-stopped
+    environment:
+      DOMINIO: ${DOMINIO:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  aulahub-data:
+  caddy-data:
+  caddy-config:

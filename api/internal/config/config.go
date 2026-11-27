@@ -3,7 +3,9 @@ package config
 
 import (
 	"crypto/rand"
+	"encoding/hex"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -14,11 +16,14 @@ type Config struct {
 	DataDir     string
 	CORSOrigins []string
 	JWTSecret   []byte
-	// SegredoGerado indica que AULAHUB_JWT_SECRET estava ausente e um segredo
-	// aleatório foi gerado (tokens não sobrevivem a reinícios).
+	// SegredoGerado indica que um segredo novo foi criado em DataDir/jwt.secret.
 	SegredoGerado bool
 	// MaxUploadBytes limita o corpo de cada requisição multipart.
 	MaxUploadBytes int64
+	// WebDir é a pasta do front compilado (web/dist). Vazio = só API.
+	WebDir string
+	// TrustProxy faz o IP do cliente vir de CF-Connecting-IP / X-Forwarded-For.
+	TrustProxy bool
 }
 
 // Load lê as variáveis AULAHUB_* aplicando os padrões.
@@ -27,6 +32,8 @@ func Load() Config {
 		Addr:           env("AULAHUB_ADDR", ":8080"),
 		DataDir:        env("AULAHUB_DATA_DIR", "./data"),
 		MaxUploadBytes: 1 << 30,
+		WebDir:         strings.TrimSpace(os.Getenv("AULAHUB_WEB_DIR")),
+		TrustProxy:     os.Getenv("AULAHUB_TRUST_PROXY") == "true",
 	}
 	if v := strings.TrimSpace(os.Getenv("AULAHUB_MAX_UPLOAD_BYTES")); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
@@ -40,12 +47,32 @@ func Load() Config {
 	}
 	if s := os.Getenv("AULAHUB_JWT_SECRET"); s != "" {
 		c.JWTSecret = []byte(s)
-	} else {
-		c.JWTSecret = make([]byte, 32)
-		_, _ = rand.Read(c.JWTSecret)
-		c.SegredoGerado = true
 	}
 	return c
+}
+
+// CarregarSegredo garante um segredo JWT quando AULAHUB_JWT_SECRET não veio:
+// lê DataDir/jwt.secret ou cria um novo, para as sessões sobreviverem a reinícios.
+func (c *Config) CarregarSegredo() error {
+	if len(c.JWTSecret) > 0 {
+		return nil
+	}
+	caminho := filepath.Join(c.DataDir, "jwt.secret")
+	if b, err := os.ReadFile(caminho); err == nil && len(strings.TrimSpace(string(b))) >= 32 {
+		c.JWTSecret = []byte(strings.TrimSpace(string(b)))
+		return nil
+	}
+	bruto := make([]byte, 32)
+	if _, err := rand.Read(bruto); err != nil {
+		return err
+	}
+	segredo := hex.EncodeToString(bruto)
+	if err := os.WriteFile(caminho, []byte(segredo+"\n"), 0o600); err != nil {
+		return err
+	}
+	c.JWTSecret = []byte(segredo)
+	c.SegredoGerado = true
+	return nil
 }
 
 func env(chave, padrao string) string {

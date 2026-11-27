@@ -2,34 +2,63 @@
 
 Repositório acadêmico de aulas e materiais: o professor publica em poucos cliques, o aluno encontra tudo em um só lugar.
 
-- `web/` — front em React + Vite + TypeScript + Tailwind.
-- `api/` — API em Go (net/http, SQLite, arquivos em disco). Detalhes em [api/README.md](api/README.md).
+- `web/`: front em React + Vite + TypeScript + Tailwind.
+- `api/`: API em Go (net/http, SQLite, arquivos em disco). Em produção ela também serve o front. Detalhes em [api/README.md](api/README.md).
 
-## Rodar
+Contas de exemplo: `prof@aulahub.dev` e `aluno@aulahub.dev`, senha `aulahub123`.
+
+## Rodar em qualquer lugar (Docker)
+
+Só precisa de Docker. Tudo roda num único container, com banco e arquivos num volume.
+
+```bash
+docker compose up -d --build     # ou: make docker
+```
+
+Abra http://localhost:8080. Outros aparelhos na mesma rede Wi-Fi usam `http://<ip-desta-máquina>:8080`.
+
+## Apresentar com link público
+
+Grátis, sem conta e sem configurar roteador: um túnel da Cloudflare dá um link HTTPS que abre em qualquer celular, inclusive no 4G.
+
+```bash
+./scripts/apresentar.sh          # ou: make apresentar
+```
+
+O script mostra algo como `https://palavras-aleatorias.trycloudflare.com`. Abra `<link>/apresentar`, gere a sala e projete o QR code. Quem ler o QR entra como Professor ou Aluno visitante, sem cadastro, com dados de exemplo só daquela sala.
+
+- O link muda a cada vez que o túnel sobe e só funciona com a máquina ligada.
+- Os dados ficam no volume. Para parar: `docker compose --profile tunel down`.
+
+## Deixar no ar de graça
+
+Para uso contínuo, com endereço fixo e HTTPS, use uma VM gratuita da Oracle Cloud (Always Free): veja o [passo a passo](docs/oracle-free.md). Lá roda o mesmo compose, com o Caddy cuidando do certificado:
+
+```bash
+DOMINIO=<ip-com-hifens>.sslip.io docker compose --profile servidor up -d --build
+```
+
+Antes de atualizar, faça backup de banco e arquivos com `./scripts/backup.sh` (ou `make backup`).
+
+## Desenvolvimento
 
 Requisitos: Go 1.27+ e Node 22+ (ou Bun).
 
 ```bash
-make dev        # API em :8080 + front em :5173 (Ctrl+C encerra os dois)
+make dev        # API em :8080 + Vite em :5173 com proxy /api
+make test       # go vet, go test e typecheck do front
 ```
 
-Abra http://localhost:5173. Contas de teste: `prof@aulahub.dev` e `aluno@aulahub.dev`, senha `aulahub123`.
+Só o front, sem servidor (dados ficam no navegador): `cd web && VITE_API_MODE=mock bun run dev`.
 
-Separado: `make api` e `make web`. Testes: `make test`.
+### Variáveis da API
 
-Só o front, sem servidor (dados ficam no navegador):
-
-```bash
-cd web && VITE_API_MODE=mock bun run dev
-```
-
-## Modo apresentação
-
-Para demonstrar o sistema sem pedir cadastro:
-
-1. Abra o front **pelo endereço de rede** do computador (o `Network` que o Vite mostra, ex.: `http://192.168.0.10:5173`), não por `localhost` — o celular precisa alcançar esse endereço.
-2. Vá em `/apresentar` e gere a sala. Aparece um QR code e o link.
-3. Quem ler o QR entra como Professor ou Aluno visitante, com dados de exemplo só daquela sala.
-4. A sala fecha em 3 horas ou ao clicar em “Encerrar sala”; os dados dela são apagados.
-
-Se o front estiver atrás de outro endereço (túnel, hospedagem), defina `VITE_PUBLIC_URL` para o QR usar esse endereço.
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `AULAHUB_ADDR` | `:8080` | endereço de escuta |
+| `AULAHUB_DATA_DIR` | `./data` (`/data` no container) | banco, arquivos e `jwt.secret` |
+| `AULAHUB_WEB_DIR` | vazio (`/app/web` no container) | pasta do front compilado; vazio = só API |
+| `AULAHUB_JWT_SECRET` | gerado e salvo em `jwt.secret` | segredo das sessões |
+| `AULAHUB_TRUST_PROXY` | `false` (`true` no compose) | IP do cliente via túnel ou Caddy, para o limite de salas |
+| `AULAHUB_SEED` | `true` | `false` = banco começa vazio, sem as contas de exemplo |
+| `AULAHUB_MAX_UPLOAD_BYTES` | 1 GiB | tamanho máximo de cada envio |

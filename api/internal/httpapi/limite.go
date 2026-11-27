@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,7 +49,21 @@ func (l *limitador) permitir(chave string) (bool, time.Duration) {
 	return true, 0
 }
 
-func ipDe(r *http.Request) string {
+// ipDe devolve o IP do cliente. Com confiarProxy (atrás do túnel Cloudflare ou
+// do Caddy), usa CF-Connecting-IP ou o último X-Forwarded-For — o que o proxy
+// acrescentou —, já que o endereço da conexão é o do próprio proxy.
+func ipDe(r *http.Request, confiarProxy bool) string {
+	if confiarProxy {
+		if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); net.ParseIP(ip) != nil {
+			return ip
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			partes := strings.Split(xff, ",")
+			if ip := strings.TrimSpace(partes[len(partes)-1]); net.ParseIP(ip) != nil {
+				return ip
+			}
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -59,7 +74,7 @@ func ipDe(r *http.Request) string {
 // limitarSalas aplica o limite de criação de salas por IP (429 + Retry-After).
 func (a *API) limitarSalas(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ok, espera := a.salas.permitir(ipDe(r))
+		ok, espera := a.salas.permitir(ipDe(r, a.cfg.TrustProxy))
 		if !ok {
 			seg := int(espera.Seconds()) + 1
 			w.Header().Set("Retry-After", strconv.Itoa(seg))
