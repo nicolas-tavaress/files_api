@@ -10,7 +10,6 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
-	"aulahub/api/internal/arquivos"
 	"aulahub/api/internal/ids"
 	"aulahub/api/internal/store"
 )
@@ -193,7 +192,7 @@ func primeiroNomeMinusculo(nome string) string {
 // demo=true cria os visitantes da sala (sem senha); senão as contas de teste
 // com senhaHash. Os arquivos gravados em disco são devolvidos em gravados
 // (espaço, id) para limpeza se a transação falhar.
-func Popular(tx *store.Tx, disco *arquivos.Disco, espaco string, demo bool, agora time.Time, senhaHash string) (gravados []string, err error) {
+func Popular(tx *store.Tx, espaco string, demo bool, agora time.Time, senhaHash string) error {
 	criado := ids.ISO(agora)
 	prof := &store.Usuario{ID: ids.Novo(), Espaco: espaco, Nome: nomeProfPrincipal, Email: EmailProfessor, Papel: "PROFESSOR", SenhaHash: senhaHash, CriadoEm: criado}
 	aluno := &store.Usuario{ID: ids.Novo(), Espaco: espaco, Nome: nomeAlunoPrincipal, Email: EmailAluno, Papel: "ALUNO", SenhaHash: senhaHash, CriadoEm: criado}
@@ -210,7 +209,7 @@ func Popular(tx *store.Tx, disco *arquivos.Disco, espaco string, demo bool, agor
 	}
 	for _, u := range usuarios {
 		if err := tx.InserirUsuario(u); err != nil {
-			return gravados, err
+			return err
 		}
 	}
 
@@ -223,15 +222,15 @@ func Popular(tx *store.Tx, disco *arquivos.Disco, espaco string, demo bool, agor
 		codigos[codigo] = true
 		turma := &store.Turma{ID: ids.Novo(), Espaco: espaco, Nome: t.nome, Disciplina: t.disciplina, Periodo: "2026.2", CodigoConvite: codigo, CriadaEm: criado}
 		if err := tx.InserirTurma(turma); err != nil {
-			return gravados, err
+			return err
 		}
 		if err := tx.InserirMembro(espaco, turma.ID, prof.ID, "PROFESSOR"); err != nil {
-			return gravados, err
+			return err
 		}
 		membros := append([]*store.Usuario{aluno}, extras[:min(3+ti, len(extras))]...)
 		for _, a := range membros {
 			if err := tx.InserirMembro(espaco, turma.ID, a.ID, "ALUNO"); err != nil {
-				return gravados, err
+				return err
 			}
 		}
 
@@ -240,7 +239,7 @@ func Popular(tx *store.Tx, disco *arquivos.Disco, espaco string, demo bool, agor
 			aula := &store.Aula{ID: ids.Novo(), Espaco: espaco, TurmaID: turma.ID, DataAula: diasAtras(agora, (len(t.aulas)-ai)*7-3),
 				Numero: int64(ai + 1), Titulo: a.titulo, Descricao: a.descricao}
 			if err := tx.InserirAula(aula); err != nil {
-				return gravados, err
+				return err
 			}
 			aulas = append(aulas, aula)
 		}
@@ -259,7 +258,7 @@ func Popular(tx *store.Tx, disco *arquivos.Disco, espaco string, demo bool, agor
 				mat.PublicadoEm = isoDiasAtras(agora, diasPub, 22+mi%2)
 			}
 			if err := tx.InserirMaterial(mat); err != nil {
-				return gravados, err
+				return err
 			}
 			if m.arquivo == nil {
 				continue
@@ -271,16 +270,16 @@ func Popular(tx *store.Tx, disco *arquivos.Disco, espaco string, demo bool, agor
 			} else {
 				dados = []byte(m.arquivo.texto)
 			}
+			// Arquivos de exemplo são pequenos: ficam no próprio banco.
 			anexo := &store.Anexo{ID: ids.Novo(), Espaco: espaco, MaterialID: mat.ID, NomeOriginal: m.arquivo.nome,
-				MimeType: m.arquivo.mime, TamanhoBytes: int64(len(dados)), EnviadoEm: criadoM}
-			if err := disco.Gravar(espaco, anexo.ID, dados); err != nil {
-				return gravados, err
-			}
-			gravados = append(gravados, anexo.ID)
+				MimeType: m.arquivo.mime, TamanhoBytes: int64(len(dados)), EnviadoEm: criadoM, Armazenamento: store.ArmazenamentoBanco}
 			if err := tx.InserirAnexo(anexo); err != nil {
-				return gravados, err
+				return err
+			}
+			if err := tx.InserirBlob(espaco, anexo.ID, dados); err != nil {
+				return err
 			}
 		}
 	}
-	return gravados, nil
+	return nil
 }

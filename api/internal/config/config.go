@@ -22,6 +22,8 @@ type Config struct {
 	MaxUploadBytes int64
 	// WebDir é a pasta do front compilado (web/dist). Vazio = só API.
 	WebDir string
+	// BlobMaxBytes: anexos até este tamanho ficam no banco; maiores, no disco.
+	BlobMaxBytes int64
 	// TrustProxy faz o IP do cliente vir de CF-Connecting-IP / X-Forwarded-For.
 	TrustProxy bool
 }
@@ -34,6 +36,12 @@ func Load() Config {
 		MaxUploadBytes: 1 << 30,
 		WebDir:         strings.TrimSpace(os.Getenv("AULAHUB_WEB_DIR")),
 		TrustProxy:     os.Getenv("AULAHUB_TRUST_PROXY") == "true",
+	}
+	c.BlobMaxBytes = 10 << 20
+	if v := strings.TrimSpace(os.Getenv("AULAHUB_BLOB_MAX_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			c.BlobMaxBytes = n
+		}
 	}
 	if v := strings.TrimSpace(os.Getenv("AULAHUB_MAX_UPLOAD_BYTES")); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {

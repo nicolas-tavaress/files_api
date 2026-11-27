@@ -84,14 +84,19 @@ type Servico struct {
 	log     *slog.Logger
 	// Agora é o relógio (substituível nos testes).
 	Agora func() time.Time
+	// LimiteBlob: anexos de até este tamanho ficam no banco (BLOB); maiores, no disco.
+	LimiteBlob int64
 }
+
+// LimiteBlobPadrao é o tamanho máximo de um anexo guardado no banco.
+const LimiteBlobPadrao = 10 << 20 // 10 MiB
 
 // Novo cria o serviço.
 func Novo(st *store.Store, disco *arquivos.Disco, emissor *auth.Emissor, log *slog.Logger) *Servico {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Servico{st: st, disco: disco, emissor: emissor, log: log, Agora: time.Now}
+	return &Servico{st: st, disco: disco, emissor: emissor, log: log, Agora: time.Now, LimiteBlob: LimiteBlobPadrao}
 }
 
 func (s *Servico) agoraISO() string { return ids.ISO(s.Agora()) }

@@ -50,6 +50,7 @@ func rodar(log *slog.Logger) error {
 		return err
 	}
 	svc := servico.Novo(st, disco, auth.NovoEmissor(cfg.JWTSecret), log)
+	svc.LimiteBlob = cfg.BlobMaxBytes
 
 	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer parar()
@@ -85,7 +86,7 @@ func rodar(log *slog.Logger) error {
 	}
 	erros := make(chan error, 1)
 	go func() {
-		log.Info("API ouvindo", "addr", cfg.Addr, "dataDir", cfg.DataDir, "webDir", cfg.WebDir, "trustProxy", cfg.TrustProxy)
+		log.Info("API ouvindo", "addr", cfg.Addr, "dataDir", cfg.DataDir, "webDir", cfg.WebDir, "trustProxy", cfg.TrustProxy, "blobMaxBytes", cfg.BlobMaxBytes)
 		erros <- srv.ListenAndServe()
 	}()
 	select {

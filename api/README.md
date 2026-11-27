@@ -21,10 +21,18 @@ Se o banco estiver vazio, o servidor cria os dados de exemplo:
 | Variável | Padrão | Uso |
 |---|---|---|
 | `AULAHUB_ADDR` | `:8080` | Endereço em que o servidor escuta |
-| `AULAHUB_DATA_DIR` | `./data` | Banco em `aulahub.db`, arquivos em `arquivos/<espaço>/<anexoId>`, temporários em `tmp/` |
-| `AULAHUB_JWT_SECRET` | aleatório | Segredo dos tokens. Sem ele, o servidor avisa no log e as sessões caem a cada reinício |
+| `AULAHUB_DATA_DIR` | `./data` | Banco em `aulahub.db`, arquivos grandes em `arquivos/<espaço>/<anexoId>`, temporários em `tmp/`, segredo em `jwt.secret` |
+| `AULAHUB_JWT_SECRET` | gerado e salvo em `jwt.secret` | Segredo dos tokens |
+| `AULAHUB_BLOB_MAX_BYTES` | `10485760` (10 MiB) | Anexos até esse tamanho ficam no banco (BLOB); maiores, no disco. `0` = tudo no disco |
 | `AULAHUB_CORS_ORIGINS` | vazio | Origens separadas por vírgula. Vazio desliga o CORS (o front usa o proxy do Vite) |
 | `AULAHUB_MAX_UPLOAD_BYTES` | `1073741824` | Tamanho máximo do corpo de cada envio multipart |
+
+## Armazenamento dos arquivos (híbrido)
+
+- Metadados de todo anexo ficam na tabela `anexos`: nome original, MIME (definido pela extensão e conferido pelo conteúdo real), tamanho, data e `armazenamento` (`BANCO` ou `DISCO`).
+- Arquivos de até `AULAHUB_BLOB_MAX_BYTES` têm os bytes na tabela `anexo_blobs` (BLOB). Eles são gravados na mesma transação do material e apagados junto com ele (`ON DELETE CASCADE`).
+- Arquivos maiores vão para `arquivos/<espaço>/<anexoId>`, para não pesar na memória nem inflar o banco (o SQLite limita cada BLOB a 1 GB).
+- O download é igual nos dois casos (`Content-Type`, `Content-Disposition` e `Range`). Anexos criados antes da migração `002_blobs.sql` continuam no disco.
 
 ## Endpoints (`/api/v1`)
 

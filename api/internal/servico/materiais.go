@@ -1,9 +1,11 @@
 package servico
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"sort"
@@ -129,12 +131,30 @@ func validarArquivos(lista []*arquivos.Recebido) error {
 
 const msgPublicarSemConteudo = "Para publicar, adicione pelo menos um arquivo ou um link."
 
-// gravarAnexos move os temporários para o destino e registra os anexos.
-// movidos recebe os ids gravados em disco (para limpeza se a transação falhar).
+// gravarAnexos registra os anexos. Armazenamento híbrido: arquivos de até
+// LimiteBlob vão para o banco (BLOB, na mesma transação); os maiores são
+// movidos do temporário para o disco. movidos recebe os ids gravados em disco
+// (para limpeza se a transação falhar).
 func (s *Servico) gravarAnexos(tx *store.Tx, esp, materialID string, lista []*arquivos.Recebido, movidos *[]string) error {
 	for _, r := range lista {
 		x := &store.Anexo{ID: ids.Novo(), Espaco: esp, MaterialID: materialID, NomeOriginal: r.Nome, MimeType: r.Mime,
 			TamanhoBytes: r.Tamanho, EnviadoEm: s.agoraISO()}
+		if r.Tamanho <= s.LimiteBlob {
+			dados, err := os.ReadFile(r.Temp)
+			if err != nil {
+				return err
+			}
+			x.Armazenamento = store.ArmazenamentoBanco
+			if err := tx.InserirAnexo(x); err != nil {
+				return err
+			}
+			if err := tx.InserirBlob(esp, x.ID, dados); err != nil {
+				return err
+			}
+			r.Descartar()
+			continue
+		}
+		x.Armazenamento = store.ArmazenamentoDisco
 		if err := s.disco.Mover(esp, x.ID, r.Temp); err != nil {
 			return err
 		}
@@ -145,6 +165,16 @@ func (s *Servico) gravarAnexos(tx *store.Tx, esp, materialID string, lista []*ar
 		}
 	}
 	return nil
+}
+
+// removerDoDisco apaga do disco os anexos guardados lá (os do banco somem com
+// a linha, por cascata).
+func (s *Servico) removerDoDisco(esp string, anexos ...*store.Anexo) {
+	for _, x := range anexos {
+		if x.Armazenamento == store.ArmazenamentoDisco {
+			s.disco.Remover(esp, x.ID)
+		}
+	}
 }
 
 // comArquivos roda fn numa transação e, se falhar, apaga os arquivos já movidos.
@@ -373,9 +403,7 @@ func (s *Servico) ExcluirMaterial(ctx context.Context, a *Ator, id string) error
 	if err != nil {
 		return err
 	}
-	for _, x := range anexos {
-		s.disco.Remover(a.Espaco, x.ID)
-	}
+	s.removerDoDisco(a.Espaco, anexos...)
 	return nil
 }
 
@@ -409,12 +437,13 @@ func (s *Servico) AdicionarAnexos(ctx context.Context, a *Ator, id string, lista
 // RemoverAnexo tira um arquivo; publicado sem link não pode ficar sem arquivo.
 func (s *Servico) RemoverAnexo(ctx context.Context, a *Ator, materialID, anexoID string) (*Material, error) {
 	var out *Material
+	var x *store.Anexo
 	err := s.st.Tx(ctx, func(tx *store.Tx) error {
 		m, err := s.materialDoProfessor(tx, a, materialID)
 		if err != nil {
 			return err
 		}
-		x, err := tx.AnexoPorID(a.Espaco, anexoID)
+		x, err = tx.AnexoPorID(a.Espaco, anexoID)
 		if errors.Is(err, store.ErrNaoEncontrado) || (err == nil && x.MaterialID != m.ID) {
 			return errArquivo()
 		}
@@ -441,13 +470,20 @@ func (s *Servico) RemoverAnexo(ctx context.Context, a *Ator, materialID, anexoID
 	if err != nil {
 		return nil, err
 	}
-	s.disco.Remover(a.Espaco, anexoID)
+	s.removerDoDisco(a.Espaco, x)
 	return out, nil
 }
 
-// AbrirAnexo confere vínculo/visibilidade e abre o arquivo para download.
-func (s *Servico) AbrirAnexo(ctx context.Context, a *Ator, id string) (*store.Anexo, *os.File, error) {
+// blobLeitor adapta o conteúdo de um BLOB para io.ReadSeekCloser.
+type blobLeitor struct{ *bytes.Reader }
+
+func (blobLeitor) Close() error { return nil }
+
+// AbrirAnexo confere vínculo/visibilidade e abre o conteúdo para download:
+// do banco (BLOB) ou do disco, conforme o armazenamento do anexo.
+func (s *Servico) AbrirAnexo(ctx context.Context, a *Ator, id string) (*store.Anexo, io.ReadSeekCloser, error) {
 	var x *store.Anexo
+	var dados []byte
 	err := s.st.Tx(ctx, func(tx *store.Tx) error {
 		var err error
 		x, err = tx.AnexoPorID(a.Espaco, id)
@@ -464,10 +500,20 @@ func (s *Servico) AbrirAnexo(ctx context.Context, a *Ator, id string) (*store.An
 			}
 			return err
 		}
+		if x.Armazenamento == store.ArmazenamentoBanco {
+			dados, err = tx.LerBlob(a.Espaco, x.ID)
+			if errors.Is(err, store.ErrNaoEncontrado) {
+				return errArquivo()
+			}
+			return err
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, nil, err
+	}
+	if x.Armazenamento == store.ArmazenamentoBanco {
+		return x, blobLeitor{bytes.NewReader(dados)}, nil
 	}
 	f, err := s.disco.Abrir(a.Espaco, x.ID)
 	if err != nil {

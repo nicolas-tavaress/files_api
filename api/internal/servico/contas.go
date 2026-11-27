@@ -155,8 +155,7 @@ func (s *Servico) CriarSala(ctx context.Context) (*SalaCriada, error) {
 		if err := tx.InserirSala(sala); err != nil {
 			return err
 		}
-		_, err := seed.Popular(tx, s.disco, sala.Token, true, agora, "")
-		return err
+		return seed.Popular(tx, sala.Token, true, agora, "")
 	})
 	if err != nil {
 		_ = s.disco.RemoverEspaco(sala.Token)
@@ -271,20 +270,15 @@ func (s *Servico) SemearPrincipal(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	semeou := false
-	var gravados []string
 	err = s.st.Tx(ctx, func(tx *store.Tx) error {
 		n, err := tx.ContarUsuarios("")
 		if err != nil || n > 0 {
 			return err
 		}
 		semeou = true
-		gravados, err = seed.Popular(tx, s.disco, "", false, s.Agora(), hash)
-		return err
+		return seed.Popular(tx, "", false, s.Agora(), hash)
 	})
 	if err != nil {
-		for _, id := range gravados {
-			s.disco.Remover("", id)
-		}
 		return false, err
 	}
 	return semeou, nil

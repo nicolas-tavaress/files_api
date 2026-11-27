@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -187,6 +188,36 @@ func (a *ambiente) materiais(token, turmaID, query string) []servico.Material {
 }
 
 var pdfMinimo = []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF")
+
+// contarBlobs conta os anexos guardados no banco (anexo_blobs) de um espaço;
+// anexoID != "" restringe a um anexo.
+func (a *ambiente) contarBlobs(espaco, anexoID string) int {
+	a.t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(a.dataDir, "aulahub.db")+"?mode=ro")
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer db.Close()
+	q, args := `SELECT COUNT(*) FROM anexo_blobs WHERE espaco = ?`, []any{espaco}
+	if anexoID != "" {
+		q += ` AND anexo_id = ?`
+		args = append(args, anexoID)
+	}
+	var n int
+	if err := db.QueryRow(q, args...).Scan(&n); err != nil {
+		a.t.Fatal(err)
+	}
+	return n
+}
+
+// arquivosNoDisco conta os arquivos de um espaço no disco ("" = principal).
+func (a *ambiente) arquivosNoDisco(espaco string) int {
+	if espaco == "" {
+		espaco = "_principal"
+	}
+	ents, _ := os.ReadDir(filepath.Join(a.dataDir, "arquivos", espaco))
+	return len(ents)
+}
 
 // ---------- testes ----------
 
@@ -396,8 +427,11 @@ func TestUploadsInvalidos(t *testing.T) {
 	if ents, _ := os.ReadDir(filepath.Join(a.dataDir, "tmp")); len(ents) != 0 {
 		t.Fatalf("temporários sobrando: %d", len(ents))
 	}
-	if ents, _ := os.ReadDir(filepath.Join(a.dataDir, "arquivos", "_principal")); len(ents) != 10 {
-		t.Fatalf("arquivos no disco: %d (seed tem 10)", len(ents))
+	if n := a.contarBlobs("", ""); n != 10 {
+		t.Fatalf("anexos no banco: %d (seed tem 10)", n)
+	}
+	if n := a.arquivosNoDisco(""); n != 0 {
+		t.Fatalf("arquivos no disco: %d", n)
 	}
 }
 
@@ -458,14 +492,13 @@ func TestCicloDoMaterial(t *testing.T) {
 
 	// arquivar e excluir: some do banco e do disco
 	esperar(t, a.js("POST", "/materiais/"+m.ID+"/arquivar", prof, nil), 200)
-	caminho := filepath.Join(a.dataDir, "arquivos", "_principal", m.Anexos[0].ID)
-	if _, err := os.Stat(caminho); err != nil {
-		t.Fatal("arquivo deveria existir antes da exclusão")
+	if a.contarBlobs("", m.Anexos[0].ID) != 1 {
+		t.Fatal("arquivo pequeno deveria estar no banco antes da exclusão")
 	}
 	esperar(t, a.js("DELETE", "/materiais/"+m.ID, prof, nil), 204)
 	esperarProblema(t, a.js("GET", "/materiais/"+m.ID, prof, nil), 404, "NAO_ENCONTRADO")
-	if _, err := os.Stat(caminho); !os.IsNotExist(err) {
-		t.Fatal("arquivo não foi apagado do disco")
+	if a.contarBlobs("", m.Anexos[0].ID) != 0 {
+		t.Fatal("conteúdo do anexo não foi apagado do banco")
 	}
 }
 
@@ -567,12 +600,17 @@ func TestSalaDeApresentacao(t *testing.T) {
 	// visitante não tem senha: login no principal não funciona
 	esperarProblema(t, a.js("POST", "/auth/login", "", map[string]string{"email": "aluno.visitante@sala.aulahub", "senha": ""}), 401, "CREDENCIAIS_INVALIDAS")
 
-	// upload na sala vai para o diretório da sala
-	r = a.multipart("/turmas/"+bdSala.ID+"/materiais", sp.Token, map[string]string{"tipo": "OUTRO", "titulo": "Da sala", "acao": "PUBLICAR"}, parte{"sala.pdf", pdfMinimo})
+	// upload na sala: pequeno vai para o banco, grande para o diretório da sala
+	a.svc.LimiteBlob = 1024
+	r = a.multipart("/turmas/"+bdSala.ID+"/materiais", sp.Token, map[string]string{"tipo": "OUTRO", "titulo": "Da sala", "acao": "PUBLICAR"},
+		parte{"sala.pdf", pdfMinimo}, parte{"grande.pdf", pdfGrande(4096)})
 	esperar(t, r, 201)
 	dirSala := filepath.Join(a.dataDir, "arquivos", sala.Token)
-	if ents, _ := os.ReadDir(dirSala); len(ents) != 11 {
-		t.Fatalf("arquivos da sala: %d", len(ents))
+	if n := a.contarBlobs(sala.Token, ""); n != 11 {
+		t.Fatalf("anexos da sala no banco: %d", n)
+	}
+	if n := a.arquivosNoDisco(sala.Token); n != 1 {
+		t.Fatalf("arquivos da sala no disco: %d", n)
 	}
 
 	// encerrar
@@ -590,6 +628,9 @@ func TestSalaDeApresentacao(t *testing.T) {
 	}
 	if _, err := os.Stat(dirSala); !os.IsNotExist(err) {
 		t.Fatal("arquivos da sala continuam no disco")
+	}
+	if n := a.contarBlobs(sala.Token, ""); n != 0 {
+		t.Fatalf("anexos da sala continuam no banco: %d", n)
 	}
 	// principal intacto
 	if len(a.turmas(principal)) != 3 {
@@ -628,5 +669,76 @@ func TestSalaVencidaELimpa(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(a.dataDir, "arquivos", sala.Token)); !os.IsNotExist(err) {
 		t.Fatal("job não apagou os arquivos da sala vencida")
+	}
+	if n := a.contarBlobs(sala.Token, ""); n != 0 {
+		t.Fatalf("job não apagou os anexos da sala no banco: %d", n)
+	}
+}
+
+// pdfGrande gera um PDF válido (cabeçalho e fim) com n bytes.
+func pdfGrande(n int) []byte {
+	b := append([]byte{}, pdfMinimo[:len(pdfMinimo)-5]...)
+	for len(b) < n-6 {
+		b = append(b, '%', ' ', 'x', '\n')
+	}
+	return append(b, []byte("\n%%EOF")...)
+}
+
+func TestArmazenamentoHibrido(t *testing.T) {
+	a := novoAmbiente(t)
+	a.svc.LimiteBlob = 1024
+	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	grande := pdfGrande(4096)
+
+	r := a.multipart("/turmas/"+bd.ID+"/materiais", prof, map[string]string{"tipo": "SLIDE", "titulo": "Híbrido", "acao": "PUBLICAR"},
+		parte{"pequeno.pdf", pdfMinimo}, parte{"grande.pdf", grande})
+	esperar(t, r, 201)
+	var m servico.Material
+	r.json(t, &m)
+	if len(m.Anexos) != 2 {
+		t.Fatalf("anexos: %d", len(m.Anexos))
+	}
+	peq, grd := m.Anexos[0], m.Anexos[1]
+
+	// pequeno: no banco, fora do disco; grande: no disco, fora do banco
+	if a.contarBlobs("", peq.ID) != 1 || a.contarBlobs("", grd.ID) != 0 {
+		t.Fatal("pequeno deveria estar só no banco")
+	}
+	if _, err := os.Stat(filepath.Join(a.dataDir, "arquivos", "_principal", grd.ID)); err != nil {
+		t.Fatal("grande deveria estar no disco")
+	}
+	if _, err := os.Stat(filepath.Join(a.dataDir, "arquivos", "_principal", peq.ID)); !os.IsNotExist(err) {
+		t.Fatal("pequeno não deveria estar no disco")
+	}
+	if ents, _ := os.ReadDir(filepath.Join(a.dataDir, "tmp")); len(ents) != 0 {
+		t.Fatalf("temporários sobrando: %d", len(ents))
+	}
+
+	// downloads idênticos, com MIME e Range nos dois armazenamentos
+	for _, c := range []struct {
+		id    string
+		dados []byte
+	}{{peq.ID, pdfMinimo}, {grd.ID, grande}} {
+		r = a.req("GET", "/anexos/"+c.id+"/download", aluno, nil, "")
+		esperar(t, r, 200)
+		if !bytes.Equal(r.corpo, c.dados) || r.header.Get("Content-Type") != "application/pdf" {
+			t.Fatalf("download %s: %d bytes, %s", c.id, len(r.corpo), r.header.Get("Content-Type"))
+		}
+		r = a.req("GET", "/anexos/"+c.id+"/download", aluno, nil, "", "Range", "bytes=0-7")
+		if r.status != http.StatusPartialContent || string(r.corpo) != "%PDF-1.4" {
+			t.Fatalf("range %s: %d %q", c.id, r.status, r.corpo)
+		}
+	}
+
+	// remover o grande apaga do disco; excluir o material apaga o BLOB
+	esperar(t, a.js("DELETE", "/materiais/"+m.ID+"/anexos/"+grd.ID, prof, nil), 200)
+	if _, err := os.Stat(filepath.Join(a.dataDir, "arquivos", "_principal", grd.ID)); !os.IsNotExist(err) {
+		t.Fatal("anexo grande removido continua no disco")
+	}
+	esperar(t, a.js("POST", "/materiais/"+m.ID+"/arquivar", prof, nil), 200)
+	esperar(t, a.js("DELETE", "/materiais/"+m.ID, prof, nil), 204)
+	if a.contarBlobs("", peq.ID) != 0 {
+		t.Fatal("BLOB do material excluído continua no banco")
 	}
 }

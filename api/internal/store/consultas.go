@@ -307,13 +307,21 @@ type Anexo struct {
 	ID, Espaco, MaterialID, NomeOriginal, MimeType string
 	TamanhoBytes                                   int64
 	EnviadoEm                                      string
+	// Armazenamento: ArmazenamentoBanco (BLOB em anexo_blobs) ou ArmazenamentoDisco.
+	Armazenamento string
 }
 
-const colsAnexo = `id, espaco, material_id, nome_original, mime_type, tamanho_bytes, enviado_em`
+// Onde ficam os bytes de um anexo.
+const (
+	ArmazenamentoBanco = "BANCO"
+	ArmazenamentoDisco = "DISCO"
+)
+
+const colsAnexo = `id, espaco, material_id, nome_original, mime_type, tamanho_bytes, enviado_em, armazenamento`
 
 func scanAnexo(r interface{ Scan(...any) error }) (*Anexo, error) {
 	a := &Anexo{}
-	if err := r.Scan(&a.ID, &a.Espaco, &a.MaterialID, &a.NomeOriginal, &a.MimeType, &a.TamanhoBytes, &a.EnviadoEm); err != nil {
+	if err := r.Scan(&a.ID, &a.Espaco, &a.MaterialID, &a.NomeOriginal, &a.MimeType, &a.TamanhoBytes, &a.EnviadoEm, &a.Armazenamento); err != nil {
 		return nil, naoEncontrado(err)
 	}
 	return a, nil
@@ -337,9 +345,27 @@ func scanAnexos(rows *sql.Rows, err error) ([]*Anexo, error) {
 
 // InserirAnexo grava um anexo.
 func (t *Tx) InserirAnexo(a *Anexo) error {
-	_, err := t.exec(`INSERT INTO anexos (`+colsAnexo+`) VALUES (?,?,?,?,?,?,?)`,
-		a.ID, a.Espaco, a.MaterialID, a.NomeOriginal, a.MimeType, a.TamanhoBytes, a.EnviadoEm)
+	if a.Armazenamento == "" {
+		a.Armazenamento = ArmazenamentoDisco
+	}
+	_, err := t.exec(`INSERT INTO anexos (`+colsAnexo+`) VALUES (?,?,?,?,?,?,?,?)`,
+		a.ID, a.Espaco, a.MaterialID, a.NomeOriginal, a.MimeType, a.TamanhoBytes, a.EnviadoEm, a.Armazenamento)
 	return err
+}
+
+// InserirBlob grava o conteúdo de um anexo armazenado no banco.
+func (t *Tx) InserirBlob(esp, anexoID string, dados []byte) error {
+	_, err := t.exec(`INSERT INTO anexo_blobs (anexo_id, espaco, dados) VALUES (?,?,?)`, anexoID, esp, dados)
+	return err
+}
+
+// LerBlob devolve o conteúdo de um anexo armazenado no banco.
+func (t *Tx) LerBlob(esp, anexoID string) ([]byte, error) {
+	var dados []byte
+	if err := t.row(`SELECT dados FROM anexo_blobs WHERE espaco = ? AND anexo_id = ?`, esp, anexoID).Scan(&dados); err != nil {
+		return nil, naoEncontrado(err)
+	}
+	return dados, nil
 }
 
 // AnexoPorID busca um anexo do espaço.
@@ -427,7 +453,7 @@ func (t *Tx) ApagarEspaco(esp string) error {
 	if esp == "" {
 		return nil
 	}
-	for _, tabela := range []string{"anexos", "materiais", "aulas", "turma_membros", "turmas", "usuarios"} {
+	for _, tabela := range []string{"anexo_blobs", "anexos", "materiais", "aulas", "turma_membros", "turmas", "usuarios"} {
 		if _, err := t.exec(`DELETE FROM `+tabela+` WHERE espaco = ?`, esp); err != nil {
 			return err
 		}

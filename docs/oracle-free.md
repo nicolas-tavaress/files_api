@@ -79,6 +79,20 @@ sudo netfilter-persistent save
 
 Todos os comandos abaixo rodam **dentro da VM**: o prompt deve mostrar `ubuntu@...:~$`.
 
+### 4.0 Aumentar o disco (opcional)
+
+O disco padrão tem cerca de 47 GB. Dá para aumentar sem custo até 200 GB, somando todos os discos. Com 100 GB, sobram uns 85 GB para banco e arquivos, o que basta para um semestre inteiro de materiais.
+
+1. No console: *Compute → Instances → (instância) → Boot volume → Edit*, escolha o tamanho (ex.: 100 GB) e salve.
+2. Na VM, faça o Linux enxergar o espaço novo:
+
+```bash
+sudo dd iflag=direct if=/dev/oracleoci/oraclevda of=/dev/null count=1
+echo 1 | sudo tee /sys/class/block/sda/device/rescan
+sudo growpart /dev/sda 1 && sudo resize2fs /dev/sda1
+df -h /    # o tamanho de / deve mostrar o novo valor
+```
+
 ### 4.1 Swap (só na VM.Standard.E2.1.Micro)
 
 Com 1 GB de RAM, o build do Docker fica sem memória. Crie 4 GB ou mais de swap. Ele usa o disco grátis e não gera custo. No A1 não precisa.

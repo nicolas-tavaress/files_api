@@ -3,12 +3,12 @@
 Repositório acadêmico de aulas e materiais: o professor publica em poucos cliques, o aluno encontra tudo em um só lugar.
 
 - `web/`: front em React + Vite + TypeScript + Tailwind.
-- `api/`: API em Go (net/http, SQLite, arquivos em disco). Detalhes em [api/README.md](api/README.md).
+- `api/`: API em Go (net/http, SQLite). Arquivos pequenos ficam no banco (BLOB) e os grandes em disco. Detalhes em [api/README.md](api/README.md).
 - `deploy/nginx/`: nginx que serve o front e faz proxy de `/api/` para a API, com HTTPS (Let's Encrypt) na VM.
 
 ```
 navegador ──► nginx ──► /          front compilado (web/dist)
-                   └──► /api/v1/*  api (Go) ──► volume: SQLite + arquivos
+                   └──► /api/v1/*  api (Go) ──► volume: SQLite (dados + arquivos ≤ 10 MiB) + disco (arquivos maiores)
 ```
 
 Contas de exemplo: `prof@aulahub.dev` e `aluno@aulahub.dev`, senha `aulahub123`.
@@ -83,3 +83,4 @@ Só o front, sem servidor (dados ficam no navegador): `cd web && VITE_API_MODE=m
 | `AULAHUB_TRUST_PROXY` | `false` (`true` no compose) | IP do cliente via nginx ou túnel, para o limite de salas |
 | `AULAHUB_SEED` | `true` | `false` = banco começa vazio, sem as contas de exemplo |
 | `AULAHUB_MAX_UPLOAD_BYTES` | 1 GiB | tamanho máximo de cada envio |
+| `AULAHUB_BLOB_MAX_BYTES` | 10 MiB | arquivos até esse tamanho ficam **no banco** (BLOB); maiores, no disco ([detalhes](api/README.md#armazenamento-dos-arquivos-híbrido)) |
