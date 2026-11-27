@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { Abas, PainelAba, type DefAba } from '../components/Abas'
 import { useAbaNaUrl } from '../components/useAbaNaUrl'
 import { AbaMaterias } from '../components/materias/AbaMaterias'
-import { Trilha } from '../components/Trilha'
+import { Voltar } from '../components/Voltar'
 import { AbaPessoas } from '../components/turmas/AbaPessoas'
 import { CartaoConvite } from '../components/turmas/CartaoConvite'
 import { nomesProfessores } from '../components/turmas/CartaoTurma'
@@ -73,7 +73,7 @@ export default function TurmaDetalhe() {
 
   return (
     <>
-      <Trilha itens={[{ rotulo: 'Minhas turmas', para: '/turmas' }, { rotulo: t.nome }]} />
+      <Voltar para="/turmas" rotulo="Minhas turmas" />
 
       <header className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">

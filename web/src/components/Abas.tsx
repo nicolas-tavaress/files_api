@@ -40,7 +40,7 @@ export function Abas<Id extends string>({
   }
 
   return (
-    <div className="-mx-4 mb-6 overflow-x-auto border-b border-cream-200 px-4 sm:mx-0 sm:px-0">
+    <div className="-mx-4 mb-6 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-cream-200 px-4 sm:mx-0 sm:px-0">
       <div role="tablist" aria-label={rotulo} className="flex gap-1" onKeyDown={tecla}>
         {abas.map(({ id, rotulo: texto, icone: Icone, contador }, i) => {
           const sel = id === ativa

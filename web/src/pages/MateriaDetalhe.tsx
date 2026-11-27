@@ -9,7 +9,7 @@ import { Abas, PainelAba, type DefAba } from '../components/Abas'
 import { useAbaNaUrl } from '../components/useAbaNaUrl'
 import { PainelMateriais } from '../components/materiais/PainelMateriais'
 import { ModalExcluirMateria, ModalMateria } from '../components/materias/ModalMateria'
-import { Trilha } from '../components/Trilha'
+import { Voltar } from '../components/Voltar'
 import { AbaAulas } from '../components/turmas/AbaAulas'
 import { Botao, CaixaErro, Carregando, Vazio } from '../components/ui'
 
@@ -84,13 +84,7 @@ export default function MateriaDetalhe() {
 
   return (
     <>
-      <Trilha
-        itens={[
-          { rotulo: 'Minhas turmas', para: '/turmas' },
-          { rotulo: m.turma.nome, para: urlTurma },
-          { rotulo: m.nome },
-        ]}
-      />
+      <Voltar para={urlTurma} rotulo={m.turma.nome} />
 
       <header className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">

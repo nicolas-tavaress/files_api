@@ -34,7 +34,7 @@ import {
 } from '../components/materiais/FormMaterial'
 import { IconeArquivo, IconeMaterial } from '../components/materiais/IconeArquivo'
 import { useBaixarAnexo } from '../components/materiais/useBaixarAnexo'
-import { Trilha } from '../components/Trilha'
+import { Voltar } from '../components/Voltar'
 import { Botao, CaixaErro, Carregando, Cartao, Selo, Vazio } from '../components/ui'
 import { extensao, formatarBytes } from '../lib/arquivos'
 import { ROTULO_STATUS, ROTULO_TIPO, formatarData, formatarDataHora } from '../lib/formatos'
@@ -162,15 +162,7 @@ export default function MaterialDetalhe() {
 
   return (
     <div className="space-y-6">
-      <Trilha
-        className=""
-        itens={[
-          { rotulo: 'Minhas turmas', para: '/turmas' },
-          { rotulo: materia.data?.turma.nome ?? 'Turma', para: `/turmas/${turmaId}` },
-          { rotulo: materia.data?.nome ?? 'Matéria', para: urlMateria },
-          { rotulo: m.titulo },
-        ]}
-      />
+      <Voltar className="" para={urlMateria} rotulo={materia.data?.nome ?? 'a matéria'} />
 
       <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
