@@ -446,7 +446,7 @@ export function criarClienteMock(): ApiClient {
             titulo: input.titulo.trim(),
             descricao: input.descricao?.trim() || undefined,
           })
-          return { ...a, totalMateriais: db.materiais.filter((m) => m.aulaId === a.id).length }
+          return { ...a, totalMateriais: materiaisVisiveis(db, eu, t).filter((m) => m.aulaId === a.id).length }
         }, true),
 
       excluir: (id) =>

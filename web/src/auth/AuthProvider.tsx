@@ -35,10 +35,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   useEffect(() => {
-    const aoExpirar = () => aplicar(api.auth.sessaoAtual())
+    const aoExpirar = () => {
+      const atual = api.auth.sessaoAtual()
+      setSessao((anterior) => {
+        if (atual?.token === anterior?.token) return anterior
+        qc.clear()
+        return atual
+      })
+    }
+    // Outra aba fez login/logout ou encerrou a sala: acompanha a sessão salva.
+    const aoMudarStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key.startsWith('aulahub:')) aoExpirar()
+    }
     window.addEventListener('aulahub:sessao-expirada', aoExpirar)
-    return () => window.removeEventListener('aulahub:sessao-expirada', aoExpirar)
-  }, [aplicar])
+    window.addEventListener('storage', aoMudarStorage)
+    return () => {
+      window.removeEventListener('aulahub:sessao-expirada', aoExpirar)
+      window.removeEventListener('storage', aoMudarStorage)
+    }
+  }, [qc])
 
   const valor = useMemo<AuthContexto>(
     () => ({

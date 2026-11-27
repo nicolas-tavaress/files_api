@@ -14,7 +14,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [avisos, setAvisos] = useState<Aviso[]>([])
   const avisar = useCallback((texto: string, tipo: Aviso['tipo'] = 'sucesso') => {
     const id = Date.now() + Math.random()
-    setAvisos((a) => [...a, { id, texto, tipo }])
+    setAvisos((a) => [...a.slice(-2), { id, texto, tipo }])
     setTimeout(() => setAvisos((a) => a.filter((x) => x.id !== id)), 3500)
   }, [])
 
