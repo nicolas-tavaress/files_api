@@ -1,0 +1,53 @@
+# AulaHub API (Go)
+
+API HTTP do AulaHub. Substitui o mock do front (`web/src/api/mock`) com as mesmas regras de negócio.
+Usa Go puro (`net/http`), SQLite sem CGO (`modernc.org/sqlite`), bcrypt e JWT HS256.
+
+## Rodar
+
+```sh
+export PATH=$HOME/.local/go/bin:$PATH
+cd api
+AULAHUB_JWT_SECRET=troque-isto go run ./cmd/server
+go vet ./... && go test ./...
+```
+
+Se o banco estiver vazio, o servidor cria os dados de exemplo:
+- `prof@aulahub.dev` / `aulahub123`
+- `aluno@aulahub.dev` / `aulahub123`
+
+## Variáveis
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `AULAHUB_ADDR` | `:8080` | Endereço em que o servidor escuta |
+| `AULAHUB_DATA_DIR` | `./data` | Banco em `aulahub.db`, arquivos em `arquivos/<espaço>/<anexoId>`, temporários em `tmp/` |
+| `AULAHUB_JWT_SECRET` | aleatório | Segredo dos tokens. Sem ele, o servidor avisa no log e as sessões caem a cada reinício |
+| `AULAHUB_CORS_ORIGINS` | vazio | Origens separadas por vírgula. Vazio desliga o CORS (o front usa o proxy do Vite) |
+| `AULAHUB_MAX_UPLOAD_BYTES` | `1073741824` | Tamanho máximo do corpo de cada envio multipart |
+
+## Endpoints (`/api/v1`)
+
+Erros saem em Problem Details (`application/problem+json`) com os campos `detail`, `code` e `errors[]`.
+Toda resposta leva `X-Correlation-Id`. As rotas autenticadas pedem `Authorization: Bearer <token>`.
+
+- `GET /health`
+- `POST /auth/cadastro`, `POST /auth/login`, `GET /auth/sessao`, `POST /auth/trocar-papel`
+- `POST /salas` (público; até 10 por IP por hora, depois 429 `LIMITE` com `Retry-After`)
+  - A resposta traz `chaveApresentador`, que só aparece nessa resposta.
+- `GET /salas/{token}`, `POST /salas/{token}/entrar`
+- `POST /salas/{token}/encerrar` (pede o header `X-Chave-Apresentador`)
+- `GET|POST /turmas`, `GET|PUT /turmas/{id}`, `POST /turmas/entrar`
+- `GET|POST /turmas/{id}/aulas`, `PUT|DELETE /aulas/{id}`
+- `GET /turmas/{id}/materiais?aulaId=&tipo=&status=&q=`
+- `POST /turmas/{id}/materiais`: multipart com os campos `aulaId`, `tipo`, `titulo`, `descricao`, `linkExterno` e `acao`, e N partes `arquivos`
+- `GET|PUT|DELETE /materiais/{id}`, `POST /materiais/{id}/publicar`, `POST /materiais/{id}/arquivar`
+- `POST /materiais/{id}/anexos` (multipart `arquivos`), `DELETE /materiais/{id}/anexos/{anexoId}`
+- `GET /anexos/{id}/download`
+
+## Isolamento
+
+Toda tabela de domínio tem a coluna `espaco`: vazio para o espaço principal, ou o token da sala.
+O espaço vem do JWT (claim `esp`) e toda consulta filtra por ele.
+
+Uma sala dura 3 horas. Um job roda a cada minuto, encerra as salas vencidas e apaga os dados e os arquivos delas.

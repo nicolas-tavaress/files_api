@@ -14,12 +14,13 @@ import type {
   TurmaDetalhe,
   TurmaInput,
 } from './types'
+import { criarClienteHttp } from './http/httpClient'
 import { criarClienteMock } from './mock/mockClient'
 
 /**
  * Interface única de acesso a dados. As telas só falam com `api`.
- * Hoje a implementação é um mock (localStorage + IndexedDB); quando a API em Go
- * existir, basta trocar `criarClienteMock()` por um cliente HTTP com a mesma forma.
+ * Padrão: cliente HTTP da API em Go (`/api/v1`). Com VITE_API_MODE=mock, usa o
+ * mock em localStorage + IndexedDB, útil para rodar o front sem servidor.
  *
  * Regras que o mock já aplica (e o backend deve aplicar):
  * - Professor só vê/edita turmas em que leciona; aluno só vê turmas em que está.
@@ -75,6 +76,9 @@ export interface ApiClient {
   }
 }
 
-export const api: ApiClient = criarClienteMock()
+/** `VITE_API_MODE=mock` roda sem servidor (dados só neste navegador). */
+export const modoApi: 'http' | 'mock' = import.meta.env.VITE_API_MODE === 'mock' ? 'mock' : 'http'
+
+export const api: ApiClient = modoApi === 'mock' ? criarClienteMock() : criarClienteHttp()
 
 export { ApiError } from './errors'

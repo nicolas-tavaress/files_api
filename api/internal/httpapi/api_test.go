@@ -1,0 +1,632 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"aulahub/api/internal/arquivos"
+	"aulahub/api/internal/auth"
+	"aulahub/api/internal/config"
+	"aulahub/api/internal/servico"
+	"aulahub/api/internal/store"
+)
+
+type ambiente struct {
+	t       *testing.T
+	srv     *httptest.Server
+	dataDir string
+	svc     *servico.Servico
+}
+
+func novoAmbiente(t *testing.T) *ambiente {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Abrir(filepath.Join(dir, "aulahub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Fechar() })
+	disco, err := arquivos.NovoDisco(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := servico.Novo(st, disco, auth.NovoEmissor([]byte("segredo-de-teste")), log)
+	if _, err := svc.SemearPrincipal(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{DataDir: dir, MaxUploadBytes: 1 << 30}
+	srv := httptest.NewServer(Novo(svc, disco, cfg, log))
+	t.Cleanup(srv.Close)
+	return &ambiente{t: t, srv: srv, dataDir: dir, svc: svc}
+}
+
+type resposta struct {
+	status int
+	header http.Header
+	corpo  []byte
+}
+
+func (r resposta) json(t *testing.T, v any) {
+	t.Helper()
+	if err := json.Unmarshal(r.corpo, v); err != nil {
+		t.Fatalf("json inválido (%d): %v: %s", r.status, err, r.corpo)
+	}
+}
+
+func (r resposta) problema(t *testing.T) Problema {
+	t.Helper()
+	var p Problema
+	r.json(t, &p)
+	return p
+}
+
+func (a *ambiente) req(metodo, caminho, token string, corpo io.Reader, tipo string, extra ...string) resposta {
+	a.t.Helper()
+	req, err := http.NewRequest(metodo, a.srv.URL+"/api/v1"+caminho, corpo)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	if tipo != "" {
+		req.Header.Set("Content-Type", tipo)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(extra); i += 2 {
+		req.Header.Set(extra[i], extra[i+1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return resposta{status: res.StatusCode, header: res.Header, corpo: b}
+}
+
+func (a *ambiente) js(metodo, caminho, token string, v any, extra ...string) resposta {
+	a.t.Helper()
+	var corpo io.Reader
+	tipo := ""
+	if v != nil {
+		b, _ := json.Marshal(v)
+		corpo, tipo = bytes.NewReader(b), "application/json"
+	}
+	return a.req(metodo, caminho, token, corpo, tipo, extra...)
+}
+
+type parte struct {
+	nome  string
+	dados []byte
+}
+
+func (a *ambiente) multipart(caminho, token string, campos map[string]string, arqs ...parte) resposta {
+	a.t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for k, v := range campos {
+		w.WriteField(k, v)
+	}
+	for _, p := range arqs {
+		f, _ := w.CreateFormFile("arquivos", p.nome)
+		f.Write(p.dados)
+	}
+	w.Close()
+	return a.req("POST", caminho, token, &buf, w.FormDataContentType())
+}
+
+func esperar(t *testing.T, r resposta, status int) {
+	t.Helper()
+	if r.status != status {
+		t.Fatalf("status %d, esperado %d: %s", r.status, status, r.corpo)
+	}
+}
+
+func esperarProblema(t *testing.T, r resposta, status int, code string) Problema {
+	t.Helper()
+	esperar(t, r, status)
+	if ct := r.header.Get("Content-Type"); !strings.HasPrefix(ct, "application/problem+json") {
+		t.Fatalf("Content-Type %q", ct)
+	}
+	p := r.problema(t)
+	if p.Code != code || p.Status != status || p.Detail == "" {
+		t.Fatalf("problema inesperado: %+v", p)
+	}
+	return p
+}
+
+func (a *ambiente) login(email string) string {
+	a.t.Helper()
+	r := a.js("POST", "/auth/login", "", map[string]string{"email": email, "senha": "aulahub123"})
+	esperar(a.t, r, 200)
+	var s servico.Sessao
+	r.json(a.t, &s)
+	return s.Token
+}
+
+func (a *ambiente) turmas(token string) []servico.Turma {
+	a.t.Helper()
+	r := a.js("GET", "/turmas", token, nil)
+	esperar(a.t, r, 200)
+	var ts []servico.Turma
+	r.json(a.t, &ts)
+	return ts
+}
+
+func turmaPorNome(t *testing.T, ts []servico.Turma, nome string) servico.Turma {
+	t.Helper()
+	for _, x := range ts {
+		if x.Nome == nome {
+			return x
+		}
+	}
+	t.Fatalf("turma %q não encontrada", nome)
+	return servico.Turma{}
+}
+
+func (a *ambiente) materiais(token, turmaID, query string) []servico.Material {
+	a.t.Helper()
+	r := a.js("GET", "/turmas/"+turmaID+"/materiais"+query, token, nil)
+	esperar(a.t, r, 200)
+	var ms []servico.Material
+	r.json(a.t, &ms)
+	return ms
+}
+
+var pdfMinimo = []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF")
+
+// ---------- testes ----------
+
+func TestHealthECorrelationId(t *testing.T) {
+	a := novoAmbiente(t)
+	r := a.req("GET", "/health", "", nil, "", "X-Correlation-Id", "abc-123")
+	esperar(t, r, 200)
+	if r.header.Get("X-Correlation-Id") != "abc-123" {
+		t.Fatalf("correlation id não reaproveitado: %q", r.header.Get("X-Correlation-Id"))
+	}
+	if r2 := a.req("GET", "/health", "", nil, ""); r2.header.Get("X-Correlation-Id") == "" {
+		t.Fatal("correlation id ausente")
+	}
+}
+
+func TestCadastroELogin(t *testing.T) {
+	a := novoAmbiente(t)
+	r := a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Nova Pessoa", "email": " Nova@Exemplo.com ", "senha": "segredo1", "papel": "ALUNO"})
+	esperar(t, r, 201)
+	var s servico.Sessao
+	r.json(t, &s)
+	if s.Token == "" || s.Usuario.Email != "nova@exemplo.com" || s.Usuario.Papel != "ALUNO" || s.Demo != nil {
+		t.Fatalf("sessão inesperada: %+v", s)
+	}
+	p := esperarProblema(t, a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Outra", "email": "nova@exemplo.com", "senha": "segredo1", "papel": "ALUNO"}), 409, "CONFLITO")
+	if p.Detail != "Já existe uma conta com este email." {
+		t.Fatal(p.Detail)
+	}
+	p = esperarProblema(t, a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Ok Nome", "email": "x@y.z", "senha": "123", "papel": "ALUNO"}), 422, "VALIDACAO")
+	if len(p.Errors) != 1 || p.Errors[0].Field != "senha" {
+		t.Fatalf("%+v", p)
+	}
+
+	r = a.js("POST", "/auth/login", "", map[string]string{"email": "nova@exemplo.com", "senha": "segredo1"})
+	esperar(t, r, 200)
+	esperarProblema(t, a.js("POST", "/auth/login", "", map[string]string{"email": "nova@exemplo.com", "senha": "errada"}), 401, "CREDENCIAIS_INVALIDAS")
+	esperarProblema(t, a.js("POST", "/auth/login", "", map[string]string{"email": "naoexiste@x.com", "senha": "errada"}), 401, "CREDENCIAIS_INVALIDAS")
+
+	r = a.js("GET", "/auth/sessao", s.Token, nil)
+	esperar(t, r, 200)
+	esperarProblema(t, a.js("GET", "/auth/sessao", "", nil), 401, "NAO_AUTENTICADO")
+	esperarProblema(t, a.js("GET", "/auth/sessao", s.Token+"x", nil), 401, "NAO_AUTENTICADO")
+}
+
+func TestSeedEVisibilidade(t *testing.T) {
+	a := novoAmbiente(t)
+	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
+
+	tp := a.turmas(prof)
+	if len(tp) != 3 || tp[0].Nome != "ADS-2B Matutino" || tp[2].Nome != "SI-4A Noturno" {
+		t.Fatalf("turmas fora de ordem: %+v", tp)
+	}
+	bd := turmaPorNome(t, tp, "ADS-3A Noturno")
+	if bd.CodigoConvite == "" || bd.TotalMateriais != 6 || bd.TotalAlunos != 4 {
+		t.Fatalf("turma do professor: %+v", bd)
+	}
+	bdAluno := turmaPorNome(t, a.turmas(aluno), "ADS-3A Noturno")
+	if bdAluno.CodigoConvite != "" || bdAluno.TotalMateriais != 5 {
+		t.Fatalf("turma do aluno: %+v", bdAluno)
+	}
+	var det servico.Turma
+	r := a.js("GET", "/turmas/"+bd.ID, aluno, nil)
+	esperar(t, r, 200)
+	if strings.Contains(string(r.corpo), "alunos") || strings.Contains(string(r.corpo), "codigoConvite") {
+		t.Fatalf("aluno recebeu dados de professor: %s", r.corpo)
+	}
+	r = a.js("GET", "/turmas/"+bd.ID, prof, nil)
+	r.json(t, &det)
+	if det.Alunos == nil || len(*det.Alunos) != 4 {
+		t.Fatalf("detalhe do professor sem alunos: %s", r.corpo)
+	}
+
+	// aluno não vê rascunho na lista e recebe 404 ao abrir por id
+	var rascunho servico.Material
+	for _, m := range a.materiais(prof, bd.ID, "?status=RASCUNHO") {
+		rascunho = m
+	}
+	if rascunho.ID == "" {
+		t.Fatal("seed sem rascunho")
+	}
+	for _, m := range a.materiais(aluno, bd.ID, "") {
+		if m.Status != "PUBLICADO" {
+			t.Fatalf("aluno viu %s", m.Status)
+		}
+	}
+	esperarProblema(t, a.js("GET", "/materiais/"+rascunho.ID, aluno, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.req("GET", "/anexos/"+rascunho.Anexos[0].ID+"/download", aluno, nil, ""), 404, "NAO_ENCONTRADO")
+
+	// busca sem acento/caixa, inclusive em nome de anexo
+	if ms := a.materiais(aluno, bd.ID, "?q=DOCUMENTACAO"); len(ms) != 1 {
+		t.Fatalf("busca por título: %d", len(ms))
+	}
+	if ms := a.materiais(aluno, bd.ID, "?q=resumo-p1"); len(ms) != 1 {
+		t.Fatalf("busca por anexo: %d", len(ms))
+	}
+
+	// download do seed
+	pub := a.materiais(aluno, bd.ID, "?tipo=RESUMO_PROVA")[0]
+	r = a.req("GET", "/anexos/"+pub.Anexos[0].ID+"/download", aluno, nil, "")
+	esperar(t, r, 200)
+	if !bytes.HasPrefix(r.corpo, []byte("%PDF-1.4")) || r.header.Get("Content-Type") != "application/pdf" ||
+		!strings.Contains(r.header.Get("Content-Disposition"), "filename*=UTF-8''resumo-p1.pdf") {
+		t.Fatalf("download inesperado: %v", r.header)
+	}
+
+	// aulas ordenadas, com totais visíveis
+	r = a.js("GET", "/turmas/"+bd.ID+"/aulas", aluno, nil)
+	var aulas []servico.Aula
+	r.json(t, &aulas)
+	if len(aulas) != 4 || aulas[0].Numero != 1 || aulas[3].TotalMateriais != 0 {
+		t.Fatalf("aulas: %+v", aulas)
+	}
+}
+
+func TestProfessorNaoAcessaTurmaAlheia(t *testing.T) {
+	a := novoAmbiente(t)
+	r := a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Outro Professor", "email": "outro@x.com", "senha": "segredo1", "papel": "PROFESSOR"})
+	esperar(t, r, 201)
+	var s servico.Sessao
+	r.json(t, &s)
+	if len(a.turmas(s.Token)) != 0 {
+		t.Fatal("professor novo vê turmas alheias")
+	}
+	bd := turmaPorNome(t, a.turmas(a.login("prof@aulahub.dev")), "ADS-3A Noturno")
+	p := esperarProblema(t, a.js("GET", "/turmas/"+bd.ID, s.Token, nil), 404, "NAO_ENCONTRADO")
+	if p.Detail != "Turma não encontrada." {
+		t.Fatal(p.Detail)
+	}
+	esperarProblema(t, a.js("GET", "/turmas/"+bd.ID+"/materiais", s.Token, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("PUT", "/turmas/"+bd.ID, s.Token, map[string]string{"nome": "X1", "disciplina": "Y1", "periodo": "2026.1"}), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", s.Token, map[string]string{"tipo": "OUTRO", "titulo": "Invasão"}), 404, "NAO_ENCONTRADO")
+}
+
+func TestAlunoTentandoAcaoDeProfessor(t *testing.T) {
+	a := novoAmbiente(t)
+	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	var arquivado servico.Material
+	for _, m := range a.materiais(prof, turmaPorNome(t, a.turmas(prof), "ADS-2B Matutino").ID, "?status=ARQUIVADO") {
+		arquivado = m
+	}
+	pub := a.materiais(aluno, bd.ID, "")[0]
+	esperarProblema(t, a.js("POST", "/materiais/"+pub.ID+"/arquivar", aluno, nil), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.js("DELETE", "/materiais/"+pub.ID, aluno, nil), 403, "SEM_PERMISSAO")
+	// material arquivado é invisível ao aluno → 404 antes do 403
+	esperarProblema(t, a.js("POST", "/materiais/"+arquivado.ID+"/publicar", aluno, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", aluno, map[string]string{"tipo": "OUTRO", "titulo": "Do aluno", "acao": "PUBLICAR"}, parte{"a.pdf", pdfMinimo}), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.js("POST", "/turmas", aluno, map[string]string{"nome": "Nova", "disciplina": "Dd", "periodo": "2026.2"}), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.js("POST", "/turmas/"+bd.ID+"/aulas", aluno, map[string]any{"dataAula": "2026-01-01", "numero": 9, "titulo": "Aula"}), 403, "SEM_PERMISSAO")
+}
+
+func TestTurmaCodigoEAulas(t *testing.T) {
+	a := novoAmbiente(t)
+	prof := a.login("prof@aulahub.dev")
+	r := a.js("POST", "/turmas", prof, map[string]string{"nome": "Nova Turma", "disciplina": "Redes", "periodo": "2026.3"})
+	p := esperarProblema(t, r, 422, "VALIDACAO")
+	if p.Errors[0].Field != "periodo" {
+		t.Fatalf("%+v", p)
+	}
+	r = a.js("POST", "/turmas", prof, map[string]string{"nome": "Nova Turma", "disciplina": "Redes", "periodo": "2026.2"})
+	esperar(t, r, 201)
+	var turma servico.Turma
+	r.json(t, &turma)
+	if len(turma.CodigoConvite) != 6 || strings.ContainsAny(turma.CodigoConvite, "IO01") {
+		t.Fatalf("código: %q", turma.CodigoConvite)
+	}
+
+	r = a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Aluno Novo", "email": "an@x.com", "senha": "segredo1", "papel": "ALUNO"})
+	var s servico.Sessao
+	r.json(t, &s)
+	esperarProblema(t, a.js("POST", "/turmas/entrar", s.Token, map[string]string{"codigo": "ZZZZZZ"}), 404, "NAO_ENCONTRADO")
+	esperar(t, a.js("POST", "/turmas/entrar", s.Token, map[string]string{"codigo": " " + strings.ToLower(turma.CodigoConvite)}), 200)
+	esperarProblema(t, a.js("POST", "/turmas/entrar", prof, map[string]string{"codigo": turma.CodigoConvite}), 403, "SEM_PERMISSAO")
+
+	esperar(t, a.js("POST", "/turmas/"+turma.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-01", "numero": 1, "titulo": "Primeira"}), 201)
+	esperarProblema(t, a.js("POST", "/turmas/"+turma.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-08", "numero": 1, "titulo": "Repetida"}), 409, "CONFLITO")
+	esperarProblema(t, a.js("POST", "/turmas/"+turma.ID+"/aulas", prof, map[string]any{"dataAula": "2026-03-08", "numero": 1.5, "titulo": "Fração"}), 422, "VALIDACAO")
+}
+
+func TestUploadsInvalidos(t *testing.T) {
+	a := novoAmbiente(t)
+	prof := a.login("prof@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	campos := map[string]string{"tipo": "SLIDE", "titulo": "Slides novos"}
+	exe := append([]byte("MZ\x90\x00"), make([]byte, 64)...)
+
+	p := esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"virus.exe", exe}), 422, "VALIDACAO")
+	if p.Detail != "Arquivos .exe não são aceitos." || p.Errors[0].Field != "arquivos" {
+		t.Fatalf("%+v", p)
+	}
+	p = esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"slides.pdf", exe}), 422, "VALIDACAO")
+	if !strings.Contains(p.Detail, "não corresponde") {
+		t.Fatal(p.Detail)
+	}
+	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"foto.png", []byte("não é png de verdade")}), 422, "VALIDACAO")
+	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"vazio.pdf", nil}), 422, "VALIDACAO")
+	esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, parte{"semextensao", pdfMinimo}), 422, "VALIDACAO")
+	var muitos []parte
+	for i := 0; i < 11; i++ {
+		muitos = append(muitos, parte{fmt.Sprintf("a%d.pdf", i), pdfMinimo})
+	}
+	p = esperarProblema(t, a.multipart("/turmas/"+bd.ID+"/materiais", prof, campos, muitos...), 422, "VALIDACAO")
+	if p.Detail != "Envie no máximo 10 arquivos por vez." {
+		t.Fatal(p.Detail)
+	}
+	// nada sobrou no temporário nem no disco do espaço além do seed
+	if ents, _ := os.ReadDir(filepath.Join(a.dataDir, "tmp")); len(ents) != 0 {
+		t.Fatalf("temporários sobrando: %d", len(ents))
+	}
+	if ents, _ := os.ReadDir(filepath.Join(a.dataDir, "arquivos", "_principal")); len(ents) != 10 {
+		t.Fatalf("arquivos no disco: %d (seed tem 10)", len(ents))
+	}
+}
+
+func TestCicloDoMaterial(t *testing.T) {
+	a := novoAmbiente(t)
+	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	base := "/turmas/" + bd.ID + "/materiais"
+
+	// publicar sem anexo nem link → 422
+	p := esperarProblema(t, a.multipart(base, prof, map[string]string{"tipo": "RESUMO_PROVA", "titulo": "Resumo P2", "acao": "PUBLICAR"}), 422, "VALIDACAO")
+	if p.Detail != "Para publicar, adicione pelo menos um arquivo ou um link." {
+		t.Fatal(p.Detail)
+	}
+	esperarProblema(t, a.multipart(base, prof, map[string]string{"tipo": "LINK", "titulo": "Link inseguro", "linkExterno": "http://x.com"}), 422, "VALIDACAO")
+
+	r := a.multipart(base, prof, map[string]string{"tipo": "RESUMO_PROVA", "titulo": "Resumo P2", "descricao": "Matéria da P2"})
+	esperar(t, r, 201)
+	var m servico.Material
+	r.json(t, &m)
+	if m.Status != "RASCUNHO" || len(m.Anexos) != 0 || m.Autor.Nome != "Prof. Carlos Lima" {
+		t.Fatalf("%+v", m)
+	}
+	esperarProblema(t, a.js("POST", "/materiais/"+m.ID+"/publicar", prof, nil), 422, "VALIDACAO")
+	esperarProblema(t, a.js("POST", "/materiais/"+m.ID+"/arquivar", prof, nil), 409, "CONFLITO")
+
+	// anexa e publica
+	r = a.multipart("/materiais/"+m.ID+"/anexos", prof, nil, parte{"Resumo Ação.pdf", pdfMinimo})
+	esperar(t, r, 200)
+	r.json(t, &m)
+	if len(m.Anexos) != 1 || m.Anexos[0].MimeType != "application/pdf" || m.Anexos[0].TamanhoBytes != int64(len(pdfMinimo)) {
+		t.Fatalf("%+v", m.Anexos)
+	}
+	r = a.js("POST", "/materiais/"+m.ID+"/publicar", prof, nil)
+	esperar(t, r, 200)
+	r.json(t, &m)
+	if m.Status != "PUBLICADO" || m.PublicadoEm == "" {
+		t.Fatalf("%+v", m)
+	}
+	esperarProblema(t, a.js("POST", "/materiais/"+m.ID+"/publicar", prof, nil), 409, "CONFLITO")
+	if ms := a.materiais(aluno, bd.ID, ""); ms[0].ID != m.ID {
+		t.Fatal("publicado mais recente deveria vir primeiro")
+	}
+	r = a.req("GET", "/anexos/"+m.Anexos[0].ID+"/download", aluno, nil, "")
+	esperar(t, r, 200)
+	if !bytes.Equal(r.corpo, pdfMinimo) || !strings.Contains(r.header.Get("Content-Disposition"), "filename*=UTF-8''Resumo%20A%C3%A7%C3%A3o.pdf") {
+		t.Fatalf("download: %v", r.header)
+	}
+	// não pode tirar o único anexo de publicado sem link, nem excluir publicado
+	esperarProblema(t, a.js("DELETE", "/materiais/"+m.ID+"/anexos/"+m.Anexos[0].ID, prof, nil), 422, "VALIDACAO")
+	esperarProblema(t, a.js("DELETE", "/materiais/"+m.ID, prof, nil), 409, "CONFLITO")
+
+	// arquivar → aluno deixa de ver; republicar → volta
+	esperar(t, a.js("POST", "/materiais/"+m.ID+"/arquivar", prof, nil), 200)
+	esperarProblema(t, a.js("GET", "/materiais/"+m.ID, aluno, nil), 404, "NAO_ENCONTRADO")
+	esperar(t, a.js("POST", "/materiais/"+m.ID+"/publicar", prof, nil), 200)
+	esperar(t, a.js("GET", "/materiais/"+m.ID, aluno, nil), 200)
+
+	// arquivar e excluir: some do banco e do disco
+	esperar(t, a.js("POST", "/materiais/"+m.ID+"/arquivar", prof, nil), 200)
+	caminho := filepath.Join(a.dataDir, "arquivos", "_principal", m.Anexos[0].ID)
+	if _, err := os.Stat(caminho); err != nil {
+		t.Fatal("arquivo deveria existir antes da exclusão")
+	}
+	esperar(t, a.js("DELETE", "/materiais/"+m.ID, prof, nil), 204)
+	esperarProblema(t, a.js("GET", "/materiais/"+m.ID, prof, nil), 404, "NAO_ENCONTRADO")
+	if _, err := os.Stat(caminho); !os.IsNotExist(err) {
+		t.Fatal("arquivo não foi apagado do disco")
+	}
+}
+
+func TestExcluirAula(t *testing.T) {
+	a := novoAmbiente(t)
+	prof := a.login("prof@aulahub.dev")
+	bd := turmaPorNome(t, a.turmas(prof), "ADS-3A Noturno")
+	var aulas []servico.Aula
+	a.js("GET", "/turmas/"+bd.ID+"/aulas", prof, nil).json(t, &aulas)
+
+	p := esperarProblema(t, a.js("DELETE", "/aulas/"+aulas[0].ID, prof, nil), 409, "CONFLITO")
+	if p.Detail != "Esta aula tem materiais publicados. Arquive-os antes de excluir a aula." {
+		t.Fatal(p.Detail)
+	}
+	// aula 4 só tem rascunho: exclui e o rascunho fica sem aula
+	esperar(t, a.js("DELETE", "/aulas/"+aulas[3].ID, prof, nil), 204)
+	for _, m := range a.materiais(prof, bd.ID, "?status=RASCUNHO") {
+		if m.AulaID != "" {
+			t.Fatalf("rascunho continua ligado à aula: %+v", m)
+		}
+	}
+	esperarProblema(t, a.js("DELETE", "/aulas/"+aulas[3].ID, prof, nil), 404, "NAO_ENCONTRADO")
+}
+
+func criarSala(t *testing.T, a *ambiente) servico.SalaCriada {
+	t.Helper()
+	r := a.js("POST", "/salas", "", nil)
+	esperar(t, r, 201)
+	var s servico.SalaCriada
+	r.json(t, &s)
+	if len(s.Token) != 22 || s.ChaveApresentador == "" || s.Encerrada {
+		t.Fatalf("sala: %+v", s)
+	}
+	return s
+}
+
+func TestSalaDeApresentacao(t *testing.T) {
+	a := novoAmbiente(t)
+	sala := criarSala(t, a)
+
+	r := a.js("GET", "/salas/"+sala.Token, "", nil)
+	esperar(t, r, 200)
+	if strings.Contains(string(r.corpo), "chave") {
+		t.Fatal("GET da sala não pode expor a chave")
+	}
+	esperarProblema(t, a.js("GET", "/salas/inexistente", "", nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("POST", "/salas/inexistente/entrar", "", map[string]string{"papel": "ALUNO"}), 404, "NAO_ENCONTRADO")
+
+	// entrar como aluno
+	r = a.js("POST", "/salas/"+sala.Token+"/entrar", "", map[string]string{"papel": "ALUNO"})
+	esperar(t, r, 200)
+	var sa servico.Sessao
+	r.json(t, &sa)
+	if sa.Usuario.Nome != "Aluno Visitante" || sa.Demo == nil || sa.Demo.SalaToken != sala.Token {
+		t.Fatalf("%+v", sa)
+	}
+	var info servico.SalaApresentacao
+	a.js("GET", "/salas/"+sala.Token, "", nil).json(t, &info)
+	if info.Entradas != 1 {
+		t.Fatalf("entradas: %d", info.Entradas)
+	}
+	var ses servico.Sessao
+	a.js("GET", "/auth/sessao", sa.Token, nil).json(t, &ses)
+	if ses.Demo == nil || ses.Demo.ExpiraEm != sala.ExpiraEm {
+		t.Fatalf("sessão demo: %+v", ses)
+	}
+
+	// trocar papel
+	r = a.js("POST", "/auth/trocar-papel", sa.Token, map[string]string{"papel": "PROFESSOR"})
+	esperar(t, r, 200)
+	var sp servico.Sessao
+	r.json(t, &sp)
+	if sp.Usuario.Nome != "Professor Visitante" || sp.Usuario.Papel != "PROFESSOR" || sp.Demo == nil {
+		t.Fatalf("%+v", sp)
+	}
+	principal := a.login("prof@aulahub.dev")
+	esperarProblema(t, a.js("POST", "/auth/trocar-papel", principal, map[string]string{"papel": "ALUNO"}), 401, "NAO_AUTENTICADO")
+
+	// isolamento nos dois sentidos
+	turmasSala := a.turmas(sp.Token)
+	turmasPrincipal := a.turmas(principal)
+	if len(turmasSala) != 3 {
+		t.Fatalf("seed da sala: %d turmas", len(turmasSala))
+	}
+	for _, ts := range turmasSala {
+		for _, tp := range turmasPrincipal {
+			if ts.ID == tp.ID {
+				t.Fatal("sala e principal compartilham turma")
+			}
+		}
+	}
+	bdPrincipal := turmaPorNome(t, turmasPrincipal, "ADS-3A Noturno")
+	bdSala := turmaPorNome(t, turmasSala, "ADS-3A Noturno")
+	esperarProblema(t, a.js("GET", "/turmas/"+bdPrincipal.ID, sp.Token, nil), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("GET", "/turmas/"+bdSala.ID, principal, nil), 404, "NAO_ENCONTRADO")
+	anexoPrincipal := a.materiais(principal, bdPrincipal.ID, "?tipo=RESUMO_PROVA")[0].Anexos[0].ID
+	esperarProblema(t, a.req("GET", "/anexos/"+anexoPrincipal+"/download", sp.Token, nil, ""), 404, "NAO_ENCONTRADO")
+	esperarProblema(t, a.js("POST", "/turmas/entrar", sa.Token, map[string]string{"codigo": bdPrincipal.CodigoConvite}), 404, "NAO_ENCONTRADO")
+	// visitante não tem senha: login no principal não funciona
+	esperarProblema(t, a.js("POST", "/auth/login", "", map[string]string{"email": "aluno.visitante@sala.aulahub", "senha": ""}), 401, "CREDENCIAIS_INVALIDAS")
+
+	// upload na sala vai para o diretório da sala
+	r = a.multipart("/turmas/"+bdSala.ID+"/materiais", sp.Token, map[string]string{"tipo": "OUTRO", "titulo": "Da sala", "acao": "PUBLICAR"}, parte{"sala.pdf", pdfMinimo})
+	esperar(t, r, 201)
+	dirSala := filepath.Join(a.dataDir, "arquivos", sala.Token)
+	if ents, _ := os.ReadDir(dirSala); len(ents) != 11 {
+		t.Fatalf("arquivos da sala: %d", len(ents))
+	}
+
+	// encerrar
+	esperarProblema(t, a.js("POST", "/salas/"+sala.Token+"/encerrar", "", nil, "X-Chave-Apresentador", "errada"), 403, "SEM_PERMISSAO")
+	esperarProblema(t, a.js("POST", "/salas/"+sala.Token+"/encerrar", "", nil), 403, "SEM_PERMISSAO")
+	esperar(t, a.js("GET", "/turmas", sp.Token, nil), 200)
+	esperar(t, a.js("POST", "/salas/"+sala.Token+"/encerrar", "", nil, "X-Chave-Apresentador", sala.ChaveApresentador), 204)
+
+	esperarProblema(t, a.js("GET", "/turmas", sp.Token, nil), 401, "NAO_AUTENTICADO")
+	esperarProblema(t, a.js("GET", "/auth/sessao", sa.Token, nil), 401, "NAO_AUTENTICADO")
+	esperarProblema(t, a.js("POST", "/salas/"+sala.Token+"/entrar", "", map[string]string{"papel": "ALUNO"}), 404, "NAO_ENCONTRADO")
+	a.js("GET", "/salas/"+sala.Token, "", nil).json(t, &info)
+	if !info.Encerrada {
+		t.Fatal("sala deveria constar como encerrada")
+	}
+	if _, err := os.Stat(dirSala); !os.IsNotExist(err) {
+		t.Fatal("arquivos da sala continuam no disco")
+	}
+	// principal intacto
+	if len(a.turmas(principal)) != 3 {
+		t.Fatal("encerrar a sala afetou o principal")
+	}
+}
+
+func TestLimiteDeCriacaoDeSalas(t *testing.T) {
+	a := novoAmbiente(t)
+	for i := 0; i < LimiteSalasPorHora; i++ {
+		esperar(t, a.js("POST", "/salas", "", nil), 201)
+	}
+	r := a.js("POST", "/salas", "", nil)
+	esperarProblema(t, r, 429, "LIMITE")
+	if r.header.Get("Retry-After") == "" {
+		t.Fatal("Retry-After ausente")
+	}
+}
+
+func TestSalaVencidaELimpa(t *testing.T) {
+	a := novoAmbiente(t)
+	sala := criarSala(t, a)
+	var s servico.Sessao
+	a.js("POST", "/salas/"+sala.Token+"/entrar", "", map[string]string{"papel": "PROFESSOR"}).json(t, &s)
+	esperar(t, a.js("GET", "/turmas", s.Token, nil), 200)
+
+	a.svc.Agora = func() time.Time { return time.Now().Add(servico.DuracaoSala + time.Minute) }
+	var info servico.SalaApresentacao
+	a.js("GET", "/salas/"+sala.Token, "", nil).json(t, &info)
+	if !info.Encerrada {
+		t.Fatal("sala vencida deveria constar como encerrada")
+	}
+	esperarProblema(t, a.js("GET", "/turmas", s.Token, nil), 401, "NAO_AUTENTICADO")
+	if err := a.svc.LimparSalasVencidas(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(a.dataDir, "arquivos", sala.Token)); !os.IsNotExist(err) {
+		t.Fatal("job não apagou os arquivos da sala vencida")
+	}
+}

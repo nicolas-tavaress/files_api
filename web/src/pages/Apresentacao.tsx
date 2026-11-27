@@ -8,6 +8,7 @@ import { ApiError, mensagemDeErro } from '../api/errors'
 import type { SalaApresentacao } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
 import {
+  avisoDoLink,
   formatarRelogio,
   linkDaSala,
   salaAtivaSalva,
@@ -18,8 +19,6 @@ import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { Botao, CaixaErro } from '../components/ui'
 
-const AVISO_PROTOTIPO =
-  'Protótipo: os dados ficam neste navegador, então o link só abre aqui mesmo. Com o servidor no ar, funciona em qualquer celular.'
 
 export default function Apresentacao() {
   const { sessao, ehDemo, sincronizar } = useAuth()
@@ -127,10 +126,12 @@ function SemSala({ gerando, erro, aoGerar }: { gerando: boolean; erro: string | 
         Gerar sala de apresentação
       </Botao>
 
-      <p className="mt-10 flex max-w-xl items-start gap-2 text-left text-xs leading-relaxed text-navy-100/50">
-        <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-        {AVISO_PROTOTIPO}
-      </p>
+      {avisoDoLink() && (
+        <p className="mt-10 flex max-w-xl items-start gap-2 text-left text-xs leading-relaxed text-navy-100/60">
+          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {avisoDoLink()}
+        </p>
+      )}
     </section>
   )
 }
@@ -254,10 +255,12 @@ function SalaAtiva({
           </Botao>
         </div>
 
-        <p className="mt-8 flex items-start gap-2 text-xs leading-relaxed text-navy-100/50">
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          {AVISO_PROTOTIPO}
-        </p>
+        {avisoDoLink() && (
+          <p className="mt-8 flex items-start gap-2 rounded-lg bg-brand-500/15 p-3 text-xs leading-relaxed text-brand-100">
+            <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            {avisoDoLink()}
+          </p>
+        )}
       </div>
 
       <Modal
