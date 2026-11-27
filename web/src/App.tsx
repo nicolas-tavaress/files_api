@@ -2,7 +2,6 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { RotaProtegida, SomenteDeslogado } from './auth/RotaProtegida'
 import { Layout } from './components/Layout'
 import Apresentacao from './pages/Apresentacao'
-import Cadastro from './pages/Cadastro'
 import Login from './pages/Login'
 import MaterialDetalhe from './pages/MaterialDetalhe'
 import NaoEncontrada from './pages/NaoEncontrada'
@@ -15,7 +14,7 @@ export default function App() {
     <Routes>
       <Route element={<SomenteDeslogado />}>
         <Route path="/login" element={<Login />} />
-        <Route path="/cadastro" element={<Cadastro />} />
+        <Route path="/cadastro" element={<Login />} />
       </Route>
 
       {/* Públicas: gerar sala e entrar nela pelo link/QR, sem conta. */}

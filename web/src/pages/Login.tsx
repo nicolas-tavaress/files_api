@@ -1,30 +1,28 @@
-import { useMutation } from '@tanstack/react-query'
 import { ArrowRight, Presentation } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { mensagemDeErro } from '../api/errors'
-import { useAuth } from '../auth/AuthProvider'
+import { FormCadastro } from '../components/auth/FormCadastro'
+import { FormLogin } from '../components/auth/FormLogin'
+import { SeletorAcesso, type ModoAcesso } from '../components/auth/SeletorAcesso'
 import { PainelMarca } from '../components/apresentacao/PainelMarca'
 import { Logo } from '../components/Logo'
-import { Botao, CaixaErro, Campo, Input } from '../components/ui'
 
+const TEXTOS: Record<ModoAcesso, { titulo: string; subtitulo: string; rota: string }> = {
+  entrar: { titulo: 'Entrar', subtitulo: 'Acesse suas turmas e materiais.', rota: '/login' },
+  cadastrar: { titulo: 'Criar conta', subtitulo: 'Leva menos de um minuto.', rota: '/cadastro' },
+}
+
+/** Tela de acesso: Entrar e Cadastrar no mesmo lugar, trocados pelo seletor (/login e /cadastro). */
 export default function Login() {
-  const { login } = useAuth()
-  const navegar = useNavigate()
   const local = useLocation()
-  const destino = (local.state as { de?: string } | null)?.de ?? '/turmas'
-
+  const navegar = useNavigate()
+  const modo: ModoAcesso = local.pathname === '/cadastro' ? 'cadastrar' : 'entrar'
+  const texto = TEXTOS[modo]
+  // Compartilhado entre os formulários: o email digitado sobrevive à troca de aba.
   const [email, setEmail] = useState('')
-  const [senha, setSenha] = useState('')
 
-  const entrar = useMutation({
-    mutationFn: () => login(email, senha),
-    onSuccess: () => navegar(destino, { replace: true }),
-  })
-
-  function enviar(e: FormEvent) {
-    e.preventDefault()
-    entrar.mutate()
+  function mudar(m: ModoAcesso) {
+    if (m !== modo) navegar(TEXTOS[m].rota, { replace: true, state: local.state })
   }
 
   return (
@@ -32,45 +30,20 @@ export default function Login() {
       <PainelMarca />
 
       <main className="flex flex-col justify-center px-4 py-10 sm:px-8">
-        <div className="mx-auto w-full max-w-sm">
+        <div className="mx-auto w-full max-w-md">
           <Logo className="mb-8 lg:hidden" />
-          <h1 className="text-2xl font-semibold sm:text-3xl">Entrar</h1>
-          <p className="mt-1 text-sm text-ink-600">Acesse suas turmas e materiais.</p>
+          <h1 className="sr-only">{texto.titulo}</h1>
 
-          <form onSubmit={enviar} className="mt-8 space-y-4" noValidate>
-            {entrar.isError && <CaixaErro>{mensagemDeErro(entrar.error)}</CaixaErro>}
-            <Campo rotulo="Email" htmlFor="login-email">
-              <Input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="voce@escola.edu.br"
-              />
-            </Campo>
-            <Campo rotulo="Senha" htmlFor="login-senha">
-              <Input
-                id="login-senha"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={senha}
-                onChange={(e) => setSenha(e.target.value)}
-              />
-            </Campo>
-            <Botao type="submit" tamanho="lg" className="w-full" carregando={entrar.isPending}>
-              Entrar
-            </Botao>
-          </form>
+          <SeletorAcesso modo={modo} aoMudar={mudar} />
+          <p className="mt-4 text-sm text-ink-600">{texto.subtitulo}</p>
 
-          <p className="mt-6 text-center text-sm text-ink-600">
-            Ainda não tem conta?{' '}
-            <Link to="/cadastro" className="font-medium text-navy-900 underline-offset-4 hover:underline">
-              Criar conta
-            </Link>
-          </p>
+          <div className="mt-6">
+            {modo === 'entrar' ? (
+              <FormLogin email={email} setEmail={setEmail} />
+            ) : (
+              <FormCadastro email={email} setEmail={setEmail} />
+            )}
+          </div>
 
           <Link
             to="/apresentar"
@@ -86,7 +59,7 @@ export default function Login() {
             <ArrowRight className="size-4 shrink-0 text-brand-600 transition-transform group-hover:translate-x-0.5" aria-hidden />
           </Link>
 
-          {import.meta.env.DEV && (
+          {import.meta.env.DEV && modo === 'entrar' && (
             <p className="mt-6 rounded-lg border border-dashed border-cream-200 px-3 py-2 text-xs leading-relaxed text-ink-400">
               Contas de teste: <span className="font-mono">prof@aulahub.dev</span> ·{' '}
               <span className="font-mono">aluno@aulahub.dev</span> — senha <span className="font-mono">aulahub123</span>
