@@ -10,3 +10,6 @@ arquivo="aulahub-$(date +%Y%m%d-%H%M%S).tar.gz"
 docker run --rm -v "${projeto}_aulahub-data:/data:ro" -v "$PWD/backups:/b" alpine:3.22 \
   tar -czf "/b/$arquivo" -C /data .
 echo "Backup salvo em backups/$arquivo"
+
+# Mantém só os 7 mais recentes.
+ls -1t backups/aulahub-*.tar.gz 2>/dev/null | tail -n +8 | xargs -r rm -f

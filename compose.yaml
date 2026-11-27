@@ -11,7 +11,7 @@ services:
     build:
       context: .
       target: api
-    image: aulahub-api:local
+    image: ghcr.io/nicolas-tavaress/aulahub-api:${AULAHUB_TAG:-latest}
     restart: unless-stopped
     environment:
       AULAHUB_TRUST_PROXY: "true"
@@ -26,7 +26,7 @@ services:
     build:
       context: .
       target: nginx
-    image: aulahub-nginx:local
+    image: ghcr.io/nicolas-tavaress/aulahub-nginx:${AULAHUB_TAG:-latest}
     restart: unless-stopped
     environment:
       # Vazio = HTTP (local/túnel). Preenchido = HTTPS com Let's Encrypt para esse domínio.

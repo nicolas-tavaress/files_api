@@ -54,6 +54,10 @@ docker compose --profile servidor up -d --build
 
 Antes de atualizar, faça backup de banco e arquivos com `./scripts/backup.sh` (ou `make backup`).
 
+### Deploy automático
+
+Cada push no `main` roda os testes, publica as imagens no GitHub Container Registry e atualiza a VM por SSH, com backup antes e health check depois. Configuração, secrets e rollback: [docs/deploy.md](docs/deploy.md).
+
 ## Acessibilidade em Libras
 
 Todas as telas têm o botão do [VLibras](https://vlibras.gov.br), a ferramenta gratuita do governo federal. Ele fica fixo à direita, no meio da tela. A pessoa clica no botão, seleciona um texto (título de disciplina, descrição de aula, informação de material, instrução do portal) e um avatar traduz para Libras. O uso é opcional.
