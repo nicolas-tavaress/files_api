@@ -68,12 +68,22 @@ Se a VM ficou sem IP público, quase sempre foi escolhida a sub-rede privada: re
 
 ```bash
 ssh -i chave.key ubuntu@<IP>
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+# -I INPUT sem número coloca a regra no topo, antes do REJECT da Oracle.
+# (Regra depois do REJECT não tem efeito: confira com `sudo iptables -S INPUT`.)
+sudo iptables -I INPUT -m state --state NEW -p tcp --dport 80 -j ACCEPT
+sudo iptables -I INPUT -m state --state NEW -p tcp --dport 443 -j ACCEPT
 sudo netfilter-persistent save
 ```
 
 ## 4. Instalar Docker e subir o AulaHub
+
+Na **VM.Standard.E2.1.Micro** (1 GB de RAM) o build do Docker fica sem memória. Crie antes 4 GB de swap; ele usa o disco grátis e não gera custo. No A1 não precisa.
+
+```bash
+sudo fallocate -l 4G /swapfile && sudo chmod 600 /swapfile
+sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
