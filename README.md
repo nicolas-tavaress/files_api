@@ -3,13 +3,19 @@
 Repositório acadêmico de aulas e materiais: o professor publica em poucos cliques, o aluno encontra tudo em um só lugar.
 
 - `web/`: front em React + Vite + TypeScript + Tailwind.
-- `api/`: API em Go (net/http, SQLite, arquivos em disco). Em produção ela também serve o front. Detalhes em [api/README.md](api/README.md).
+- `api/`: API em Go (net/http, SQLite, arquivos em disco). Detalhes em [api/README.md](api/README.md).
+- `deploy/nginx/`: nginx que serve o front e faz proxy de `/api/` para a API, com HTTPS (Let's Encrypt) na VM.
+
+```
+navegador ──► nginx ──► /          front compilado (web/dist)
+                   └──► /api/v1/*  api (Go) ──► volume: SQLite + arquivos
+```
 
 Contas de exemplo: `prof@aulahub.dev` e `aluno@aulahub.dev`, senha `aulahub123`.
 
 ## Rodar em qualquer lugar (Docker)
 
-Só precisa de Docker. Tudo roda num único container, com banco e arquivos num volume.
+Só precisa de Docker. Sobem dois containers, `nginx` e `api`, com banco e arquivos num volume.
 
 ```bash
 docker compose up -d --build     # ou: make docker
@@ -32,10 +38,18 @@ O script mostra algo como `https://palavras-aleatorias.trycloudflare.com`. Abra 
 
 ## Deixar no ar de graça
 
-Para uso contínuo, com endereço fixo e HTTPS, use uma VM gratuita da Oracle Cloud (Always Free): veja o [passo a passo](docs/oracle-free.md). Lá roda o mesmo compose, com o Caddy cuidando do certificado:
+Para uso contínuo, com endereço fixo e HTTPS, use uma VM gratuita da Oracle Cloud (Always Free): veja o [passo a passo](docs/oracle-free.md). Lá roda o mesmo compose. O nginx atende nas portas 80 e 443, e o container `certbot` obtém e renova o certificado do Let's Encrypt:
 
 ```bash
-DOMINIO=<ip-com-hifens>.sslip.io docker compose --profile servidor up -d --build
+# .env na VM
+DOMINIO=<ip-com-hifens>.sslip.io
+AULAHUB_SEED=false
+PORTA_HTTP=80
+PORTA_HTTPS=443
+```
+
+```bash
+docker compose --profile servidor up -d --build
 ```
 
 Antes de atualizar, faça backup de banco e arquivos com `./scripts/backup.sh` (ou `make backup`).
@@ -51,14 +65,21 @@ make test       # go vet, go test e typecheck do front
 
 Só o front, sem servidor (dados ficam no navegador): `cd web && VITE_API_MODE=mock bun run dev`.
 
+### Variáveis do compose (`.env`)
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `DOMINIO` | vazio | vazio = nginx só em HTTP; preenchido = HTTPS com Let's Encrypt para esse domínio |
+| `PORTA_HTTP` / `PORTA_HTTPS` | `8080` / `8443` | portas do nginx na máquina; na VM, `80` e `443` |
+
 ### Variáveis da API
 
 | Variável | Padrão | Para quê |
 |---|---|---|
 | `AULAHUB_ADDR` | `:8080` | endereço de escuta |
 | `AULAHUB_DATA_DIR` | `./data` (`/data` no container) | banco, arquivos e `jwt.secret` |
-| `AULAHUB_WEB_DIR` | vazio (`/app/web` no container) | pasta do front compilado; vazio = só API |
+| `AULAHUB_WEB_DIR` | vazio | pasta do front compilado, para rodar sem nginx; no Docker quem serve o front é o nginx |
 | `AULAHUB_JWT_SECRET` | gerado e salvo em `jwt.secret` | segredo das sessões |
-| `AULAHUB_TRUST_PROXY` | `false` (`true` no compose) | IP do cliente via túnel ou Caddy, para o limite de salas |
+| `AULAHUB_TRUST_PROXY` | `false` (`true` no compose) | IP do cliente via nginx ou túnel, para o limite de salas |
 | `AULAHUB_SEED` | `true` | `false` = banco começa vazio, sem as contas de exemplo |
 | `AULAHUB_MAX_UPLOAD_BYTES` | 1 GiB | tamanho máximo de cada envio |

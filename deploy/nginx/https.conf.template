@@ -1,0 +1,40 @@
+# Modo HTTPS (VM): certificado Let's Encrypt obtido pelo container certbot.
+
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    # Desafio do Let's Encrypt (webroot compartilhado com o certbot).
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${DOMINIO};
+
+    ssl_certificate     /etc/nginx/certs/atual/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/atual/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+
+    # Sem Cloudflare na frente: ignora CF-Connecting-IP vindo do cliente
+    # (senão daria para burlar o limite de salas por IP).
+    set $cf_ip "";
+    set $hsts "max-age=31536000";
+
+    include /etc/nginx/aulahub/comum.conf;
+}

@@ -47,7 +47,7 @@ O console mostra VCN, sub-rede, gateway e VNIC, mas não é preciso criar cada p
    | Destination Port Range | `80` | `443` |
    | Description | HTTP | HTTPS |
 
-   *Source Port Range* é a porta do lado de quem acessa, que o navegador escolhe ao acaso: deixe vazio. *Destination Port Range* é a porta da VM onde o Caddy atende. A regra da porta 22 (SSH) já vem criada.
+   *Source Port Range* é a porta do lado de quem acessa, que o navegador escolhe ao acaso: deixe vazio. *Destination Port Range* é a porta da VM onde o nginx atende. A regra da porta 22 (SSH) já vem criada.
 
 ## 2. Criar a VM
 
@@ -104,11 +104,12 @@ O `exit` é necessário: só numa nova conexão o usuário passa a fazer parte d
 
 ```bash
 git clone https://github.com/nicolas-tavaress/files_api.git aulahub && cd aulahub
-printf 'DOMINIO=<ip-com-hifens>.sslip.io\nAULAHUB_SEED=false\n' > .env
+printf 'DOMINIO=<ip-com-hifens>.sslip.io\nAULAHUB_SEED=false\nPORTA_HTTP=80\nPORTA_HTTPS=443\n' > .env
 cat .env
 ```
 
 - `DOMINIO`: o IP público com hífens no lugar dos pontos. Por exemplo, `129.151.10.20` vira `129-151-10-20.sslip.io`. O `sslip.io` é um DNS gratuito que resolve esse nome para o próprio IP, sem cadastro. Para um nome fixo, crie um subdomínio grátis no https://www.duckdns.org apontando para o IP e use `DOMINIO=aulahub.duckdns.org`.
+- `PORTA_HTTP=80` e `PORTA_HTTPS=443`: o nginx atende nas portas padrão da web. Sem elas, ele usaria 8080 e 8443, que estão fechadas na VM.
 - `AULAHUB_SEED=false`: o banco começa vazio, sem as contas de exemplo, cuja senha está publicada neste repositório. Cada pessoa cria a própria conta. O modo apresentação continua com os dados de exemplo.
 
 ### 4.4 Subir
@@ -121,17 +122,18 @@ docker compose logs -f        # Ctrl+C para sair dos logs; o app continua rodand
 O build leva de 10 a 20 minutos na Micro e de 3 a 5 no A1. Quando terminar:
 
 ```bash
-docker compose --profile servidor ps   # app "healthy" e caddy "Up"
+docker compose --profile servidor ps   # api e nginx "healthy", certbot "Up"
 ```
 
 ### 4.5 Testar
 
-Abra `https://<ip-com-hifens>.sslip.io`. O Caddy obtém o certificado HTTPS sozinho na primeira visita, o que pode levar alguns segundos.
+Abra `https://<ip-com-hifens>.sslip.io`. O certbot pede o certificado ao Let's Encrypt assim que o nginx sobe, e o nginx passa a usá-lo em até 1 minuto. Antes disso, o navegador mostra um aviso de certificado não confiável: é um certificado temporário que o nginx gera para conseguir subir. Espere 1 minuto e recarregue.
 
 Se não abrir:
 - A security list da VCN tem as regras de entrada 80 e 443 (passo 1.4)?
 - Em `sudo iptables -S INPUT`, os `ACCEPT` das portas 80 e 443 aparecem **antes** do `REJECT`?
-- `docker compose logs caddy` mostra algum erro de certificado? O certificado só sai se as portas 80 e 443 estiverem abertas para a internet.
+- `docker compose logs certbot` mostra algum erro? O certificado só sai se a porta 80 estiver aberta para a internet. Depois de uma falha, o certbot tenta de novo a cada 15 minutos.
+- `docker compose logs nginx` deve mostrar `certificado mudou (/etc/letsencrypt/live/...)` quando o certificado real chegar.
 
 ## 5. Atualizar, backup e logs
 
