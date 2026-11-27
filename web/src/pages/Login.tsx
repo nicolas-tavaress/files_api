@@ -6,6 +6,7 @@ import { FormLogin } from '../components/auth/FormLogin'
 import { SeletorAcesso, type ModoAcesso } from '../components/auth/SeletorAcesso'
 import { PainelMarca } from '../components/apresentacao/PainelMarca'
 import { Logo } from '../components/Logo'
+import { useTituloPagina } from '../lib/useTituloPagina'
 
 const TEXTOS: Record<ModoAcesso, { titulo: string; subtitulo: string; rota: string }> = {
   entrar: { titulo: 'Entrar', subtitulo: 'Acesse suas turmas e materiais.', rota: '/login' },
@@ -18,6 +19,7 @@ export default function Login() {
   const navegar = useNavigate()
   const modo: ModoAcesso = local.pathname === '/cadastro' ? 'cadastrar' : 'entrar'
   const texto = TEXTOS[modo]
+  useTituloPagina(texto.titulo)
   // Compartilhado entre os formulários: o email digitado sobrevive à troca de aba.
   const [email, setEmail] = useState('')
 

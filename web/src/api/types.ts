@@ -173,3 +173,18 @@ export interface DownloadAnexo {
   blob: Blob
   nomeOriginal: string
 }
+
+export type TipoResultadoBusca = 'TURMA' | 'MATERIA' | 'MATERIAL'
+
+/** Resultado da busca global (GET /busca?q=). Só o que a pessoa pode ver. */
+export interface ResultadoBusca {
+  tipo: TipoResultadoBusca
+  id: string
+  titulo: string
+  /** Onde está, para exibir: "ADS-3A Noturno" (matéria) ou "ADS-3A Noturno › Banco de Dados II" (material). */
+  caminho: string
+  /** Só em MATERIAL: tipo do material, para o ícone. */
+  tipoMaterial?: TipoMaterial
+  /** Só em MATERIAL visto por professor: status (aluno só recebe PUBLICADO). */
+  status?: StatusMaterial
+}

@@ -48,3 +48,8 @@ h3 {
 body[data-vlibras='oculto'] #vlibras-access-wrapper {
   display: none;
 }
+
+/* Foco levado ao título ao trocar de página: só para leitores de tela, sem contorno. */
+h1[tabindex='-1']:focus {
+  outline: none;
+}

@@ -38,6 +38,8 @@ import { Voltar } from '../components/Voltar'
 import { Botao, CaixaErro, Carregando, Cartao, Selo, Vazio } from '../components/ui'
 import { extensao, formatarBytes } from '../lib/arquivos'
 import { ROTULO_STATUS, ROTULO_TIPO, formatarData, formatarDataHora } from '../lib/formatos'
+import { useRecentes } from '../lib/recentes'
+import { useTituloPagina } from '../lib/useTituloPagina'
 
 type TipoPrevia = 'pdf' | 'imagem'
 
@@ -95,6 +97,24 @@ export default function MaterialDetalhe() {
   const [erroAcao, setErroAcao] = useState<string | null>(null)
 
   const urlMateria = `/materias/${materiaId}`
+
+  const naoEncontrado = material.error instanceof ApiError && material.error.status === 404
+  const nomeMateria = materia.data?.nome
+  const nomeTurma = materia.data?.turma.nome
+  useTituloPagina(
+    m ? (nomeMateria ? `${m.titulo} · ${nomeMateria}` : m.titulo) : naoEncontrado ? 'Material não encontrado' : 'Material',
+  )
+
+  // "Continuar de onde parou": registra a visita; some da lista se deixou de existir.
+  const { registrar, remover } = useRecentes()
+  const [idVisto, tituloVisto] = [m?.id, m?.titulo]
+  useEffect(() => {
+    if (idVisto && tituloVisto && nomeMateria)
+      registrar({ tipo: 'MATERIAL', id: idVisto, titulo: tituloVisto, caminho: `${nomeTurma ?? ''} › ${nomeMateria}` })
+  }, [idVisto, tituloVisto, nomeMateria, nomeTurma, registrar])
+  useEffect(() => {
+    if (naoEncontrado) remover('MATERIAL', materialId)
+  }, [naoEncontrado, materialId, remover])
 
   function aplicar(novo: Material) {
     qc.setQueryData(['material', novo.id], novo)
@@ -168,11 +188,37 @@ export default function MaterialDetalhe() {
         <div className="flex min-w-0 items-start gap-3">
           <IconeMaterial material={m} />
           <div className="min-w-0">
+            {nomeMateria && (
+              <p className="mb-1 text-xs font-semibold tracking-[0.14em] break-words text-brand-600 uppercase">
+                {nomeTurma && (
+                  <>
+                    <Link to={`/turmas/${turmaId}`} className="hover:underline">
+                      {nomeTurma}
+                    </Link>
+                    <span> · </span>
+                  </>
+                )}
+                <Link to={urlMateria} className="hover:underline">
+                  {nomeMateria}
+                </Link>
+              </p>
+            )}
             <h1 className="text-2xl font-semibold break-words text-ink-900 sm:text-3xl">{m.titulo}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Selo cor="navy">{ROTULO_TIPO[m.tipo]}</Selo>
               {ehProfessor && <Selo cor={COR_STATUS[m.status]}>{ROTULO_STATUS[m.status]}</Selo>}
-              {aula && <Selo>{rotuloAula(aula)}</Selo>}
+              {aula && (
+                <Link
+                  to={`${urlMateria}?aula=${encodeURIComponent(aula.id)}`}
+                  className="rounded-full transition-opacity hover:opacity-80"
+                  title={`Ver materiais da ${rotuloAula(aula)}`}
+                >
+                  <Selo className="underline-offset-2 hover:underline">
+                    {rotuloAula(aula)}
+                    <span className="sr-only">: ver todos os materiais desta aula</span>
+                  </Selo>
+                </Link>
+              )}
             </div>
           </div>
         </div>

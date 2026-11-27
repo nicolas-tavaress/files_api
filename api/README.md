@@ -57,6 +57,10 @@ Toda resposta leva `X-Correlation-Id`. As rotas autenticadas pedem `Authorizatio
 - `GET|PUT|DELETE /materiais/{id}`, `POST /materiais/{id}/publicar`, `POST /materiais/{id}/arquivar`
 - `POST /materiais/{id}/anexos` (multipart `arquivos`), `DELETE /materiais/{id}/anexos/{anexoId}`
 - `GET /anexos/{id}/download`
+- `GET /busca?q=`: busca global, sem acento e sem diferenciar maiúsculas, em turmas (nome), matérias (nome e descrição) e materiais (título, descrição e nomes dos anexos)
+  - Devolve um array de `{tipo, id, titulo, caminho, tipoMaterial?, status?}` com `tipo` `TURMA`, `MATERIA` ou `MATERIAL`. O `caminho` é o período (turma), o nome da turma (matéria) ou `Turma › Matéria` (material).
+  - Só entra o que a pessoa vê: turmas com vínculo no espaço do token; o aluno só recebe material `PUBLICADO`, e `status` só vem para professor.
+  - Ordem: turmas, matérias e materiais; em cada grupo, primeiro os títulos que começam com o termo, depois ordem alfabética. No máximo 20 resultados (até 5 turmas e 7 matérias). Termo com menos de 2 caracteres devolve `[]`.
 
 ## Turmas, matérias, aulas e materiais
 

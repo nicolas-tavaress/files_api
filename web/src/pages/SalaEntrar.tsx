@@ -9,6 +9,7 @@ import { formatarDuracaoCurta, useTempoRestante } from '../components/apresentac
 import { Logo } from '../components/Logo'
 import { useToast } from '../components/Toast'
 import { CaixaErro, Carregando, cx } from '../components/ui'
+import { useTituloPagina } from '../lib/useTituloPagina'
 
 const OPCOES: { papel: Papel; titulo: string; descricao: string; icone: typeof Presentation }[] = [
   {
@@ -38,6 +39,7 @@ export default function SalaEntrar() {
     staleTime: 0,
   })
   const restante = useTempoRestante(sala.data?.expiraEm)
+  useTituloPagina('Entrar na sala')
 
   const entrar = useMutation({
     mutationFn: (papel: Papel) => entrarSala(token, papel),

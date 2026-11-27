@@ -84,6 +84,8 @@ func Novo(svc *servico.Servico, disco *arquivos.Disco, cfg config.Config, log *s
 	rota("DELETE /materiais/{id}/anexos/{anexoId}", auth(a.removerAnexo))
 	rota("GET /anexos/{id}/download", auth(a.baixarAnexo))
 
+	rota("GET /busca", auth(a.buscar))
+
 	mux.Handle("/", spa(cfg.WebDir))
 	return a.base(mux)
 }
@@ -316,6 +318,11 @@ func (a *API) listarMateriais(w http.ResponseWriter, r *http.Request, at *servic
 	q := r.URL.Query()
 	f := servico.FiltrosMaterial{AulaID: q.Get("aulaId"), Tipo: q.Get("tipo"), Status: q.Get("status"), Q: q.Get("q")}
 	v, err := a.svc.ListarMateriais(r.Context(), at, r.PathValue("id"), f)
+	a.responder(w, r, http.StatusOK, v, err)
+}
+
+func (a *API) buscar(w http.ResponseWriter, r *http.Request, at *servico.Ator) {
+	v, err := a.svc.Buscar(r.Context(), at, r.URL.Query().Get("q"))
 	a.responder(w, r, http.StatusOK, v, err)
 }
 

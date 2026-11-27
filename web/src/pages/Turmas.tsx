@@ -5,10 +5,12 @@ import { useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import { mensagemDeErro } from '../api/errors'
 import { useAuth } from '../auth/AuthProvider'
+import { ContinuarDeOndeParou } from '../components/ContinuarDeOndeParou'
 import { CartaoTurma } from '../components/turmas/CartaoTurma'
 import { ModalEntrarCodigo } from '../components/turmas/ModalEntrarCodigo'
 import { ModalTurma } from '../components/turmas/ModalTurma'
 import { Botao, CabecalhoPagina, CaixaErro, Carregando, Vazio } from '../components/ui'
+import { useTituloPagina } from '../lib/useTituloPagina'
 
 export default function Turmas() {
   const { ehProfessor } = useAuth()
@@ -18,6 +20,7 @@ export default function Turmas() {
   const [chaveModal, setChaveModal] = useState(0)
 
   const turmas = useQuery({ queryKey: ['turmas'], queryFn: () => api.turmas.listar() })
+  useTituloPagina('Minhas turmas')
 
   const abrir = () => {
     setChaveModal((k) => k + 1)
@@ -49,6 +52,8 @@ export default function Turmas() {
         }
         acoes={acao}
       />
+
+      <ContinuarDeOndeParou />
 
       {turmas.isPending ? (
         <Carregando texto="Carregando turmas…" />

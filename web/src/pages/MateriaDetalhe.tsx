@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, CalendarDays, FileText, Pencil, SearchX, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { ApiError, mensagemDeErro } from '../api/errors'
@@ -12,6 +12,8 @@ import { ModalExcluirMateria, ModalMateria } from '../components/materias/ModalM
 import { Voltar } from '../components/Voltar'
 import { AbaAulas } from '../components/turmas/AbaAulas'
 import { Botao, CaixaErro, Carregando, Vazio } from '../components/ui'
+import { useRecentes } from '../lib/recentes'
+import { useTituloPagina } from '../lib/useTituloPagina'
 
 const IDS_ABAS = ['materiais', 'aulas'] as const
 type IdAba = (typeof IDS_ABAS)[number]
@@ -35,6 +37,20 @@ export default function MateriaDetalhe() {
     queryFn: () => api.turmas.obter(turmaId),
     enabled: !!turmaId && ehProfessor,
   })
+
+  const naoEncontrada = materia.error instanceof ApiError && materia.error.status === 404
+  const d = materia.data
+  useTituloPagina(d ? `${d.nome} · ${d.turma.nome}` : naoEncontrada ? 'Matéria não encontrada' : 'Matéria')
+
+  // "Continuar de onde parou": registra a visita; some da lista se deixou de existir.
+  const { registrar, remover } = useRecentes()
+  const [idVisto, nomeVisto, turmaVista] = [d?.id, d?.nome, d?.turma.nome]
+  useEffect(() => {
+    if (idVisto && nomeVisto) registrar({ tipo: 'MATERIA', id: idVisto, titulo: nomeVisto, caminho: turmaVista ?? '' })
+  }, [idVisto, nomeVisto, turmaVista, registrar])
+  useEffect(() => {
+    if (naoEncontrada) remover('MATERIA', materiaId)
+  }, [naoEncontrada, materiaId, remover])
 
   if (materia.isPending) return <Carregando texto="Carregando matéria…" />
 

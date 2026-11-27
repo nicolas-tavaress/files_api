@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1002,5 +1003,197 @@ func TestAulaDeOutraMateria(t *testing.T) {
 	}
 	if ms := a.materiais(prof, es.ID, "?q=resumo"); len(ms) != 0 {
 		t.Fatal("busca vazou materiais de outra matéria")
+	}
+}
+
+func (a *ambiente) buscar(token, q string) []servico.ResultadoBusca {
+	a.t.Helper()
+	r := a.js("GET", "/busca?q="+url.QueryEscape(q), token, nil)
+	esperar(a.t, r, 200)
+	if !bytes.HasPrefix(bytes.TrimSpace(r.corpo), []byte("[")) {
+		a.t.Fatalf("busca não devolveu array: %s", r.corpo)
+	}
+	var out []servico.ResultadoBusca
+	r.json(a.t, &out)
+	return out
+}
+
+func acharResultado(rs []servico.ResultadoBusca, tipo, titulo string) *servico.ResultadoBusca {
+	for i := range rs {
+		if rs[i].Tipo == tipo && rs[i].Titulo == titulo {
+			return &rs[i]
+		}
+	}
+	return nil
+}
+
+func TestBuscaGlobal(t *testing.T) {
+	a := novoAmbiente(t)
+	prof, aluno := a.login("prof@aulahub.dev"), a.login("aluno@aulahub.dev")
+	esperarProblema(t, a.js("GET", "/busca?q=banco", "", nil), 401, "NAO_AUTENTICADO")
+
+	// termo curto (após trim) → []
+	for _, q := range []string{"", "a", "  b  "} {
+		if rs := a.buscar(prof, q); len(rs) != 0 {
+			t.Fatalf("termo %q: %+v", q, rs)
+		}
+	}
+
+	bdm := a.materiaDoSeed(prof, "ADS-3A Noturno", "Banco de Dados II")
+	r := a.multipart("/materias/"+bdm.ID+"/materiais", prof, map[string]string{"tipo": "OUTRO", "titulo": "Normalizacao extra"})
+	esperar(t, r, 201)
+
+	// sem acento/caixa; professor vê rascunho com status
+	rs := a.buscar(prof, "NORMALIZAÇÃO")
+	extra := acharResultado(rs, "MATERIAL", "Normalizacao extra")
+	if extra == nil || extra.Status != "RASCUNHO" || extra.TipoMaterial != "OUTRO" || extra.Caminho != "ADS-3A Noturno › Banco de Dados II" {
+		t.Fatalf("professor: %+v", rs)
+	}
+	m := acharResultado(rs, "MATERIA", "Banco de Dados II") // pela descrição
+	if m == nil || m.Caminho != "ADS-3A Noturno" || m.ID != bdm.ID {
+		t.Fatalf("matéria: %+v", rs)
+	}
+	// ordem: MATERIA antes de MATERIAL; prefixo antes; depois alfabética
+	var mats []string
+	for i, x := range rs {
+		if i > 0 && x.Tipo == "MATERIA" && rs[i-1].Tipo == "MATERIAL" {
+			t.Fatalf("grupos fora de ordem: %+v", rs)
+		}
+		if x.Tipo == "MATERIAL" {
+			mats = append(mats, x.Titulo)
+		}
+	}
+	// "Lista…" casa pelo anexo lista-normalizacao.pdf; "Resumo…" pela descrição
+	if len(mats) != 3 || mats[0] != "Normalizacao extra" || mats[1] != "Lista de exercícios — 1FN e 2FN" || mats[2] != "Resumo para a P1" {
+		t.Fatalf("materiais: %v", mats)
+	}
+
+	// aluno não vê rascunho nem recebe status
+	rs = a.buscar(aluno, "normalização")
+	if acharResultado(rs, "MATERIAL", "Normalizacao extra") != nil {
+		t.Fatal("aluno achou rascunho")
+	}
+	for _, x := range rs {
+		if x.Status != "" {
+			t.Fatalf("aluno recebeu status: %+v", x)
+		}
+	}
+	if len(a.buscar(aluno, "Índices")) != 0 {
+		t.Fatal("aluno achou o rascunho do seed")
+	}
+	if x := acharResultado(a.buscar(prof, "indices"), "MATERIAL", "Slides — Aula 04 — Índices"); x == nil || x.Status != "RASCUNHO" {
+		t.Fatal("professor não achou o rascunho do seed")
+	}
+	tr := acharResultado(a.buscar(aluno, "ads-3a"), "TURMA", "ADS-3A Noturno")
+	if tr == nil || tr.Caminho != "2026.2" {
+		t.Fatalf("turma: %+v", tr)
+	}
+
+	// aluno de outra turma: não vê a turma nem os materiais dela
+	cad := a.js("POST", "/auth/cadastro", "", map[string]string{"nome": "Aluna Nova", "email": "nova@x.com", "senha": "segredo1", "papel": "ALUNO"})
+	esperar(t, cad, 201)
+	var s servico.Sessao
+	cad.json(t, &s)
+	si := turmaPorNome(t, a.turmas(prof), "SI-4A Noturno")
+	var det servico.Turma
+	a.js("GET", "/turmas/"+si.ID, prof, nil).json(t, &det)
+	esperar(t, a.js("POST", "/turmas/entrar", s.Token, map[string]string{"codigo": det.CodigoConvite}), 200)
+	if rs := a.buscar(s.Token, "ADS-3A"); len(rs) != 0 {
+		t.Fatalf("aluna de outra turma viu: %+v", rs)
+	}
+	if rs := a.buscar(s.Token, "normalização"); len(rs) != 0 {
+		t.Fatalf("aluna de outra turma viu: %+v", rs)
+	}
+	if acharResultado(a.buscar(s.Token, "SI-4A"), "TURMA", "SI-4A Noturno") == nil {
+		t.Fatal("aluna não achou a própria turma")
+	}
+
+	// sala isolada nos dois sentidos
+	sala := criarSala(t, a)
+	var sp servico.Sessao
+	a.js("POST", "/salas/"+sala.Token+"/entrar", "", map[string]string{"papel": "PROFESSOR"}).json(t, &sp)
+	idsPrincipal := map[string]bool{}
+	for _, x := range a.buscar(prof, "noturno") {
+		idsPrincipal[x.ID] = true
+	}
+	rsSala := a.buscar(sp.Token, "noturno")
+	if len(rsSala) != 2 {
+		t.Fatalf("sala: %+v", rsSala)
+	}
+	for _, x := range rsSala {
+		if idsPrincipal[x.ID] {
+			t.Fatal("sala e principal compartilham resultado")
+		}
+	}
+	if acharResultado(a.buscar(sp.Token, "normalizacao extra"), "MATERIAL", "Normalizacao extra") != nil {
+		t.Fatal("sala viu material do principal")
+	}
+	bdSala := a.materiaDoSeed(sp.Token, "ADS-3A Noturno", "Banco de Dados II")
+	esperar(t, a.multipart("/materias/"+bdSala.ID+"/materiais", sp.Token, map[string]string{"tipo": "OUTRO", "titulo": "Exclusivo da sala"}), 201)
+	if len(a.buscar(prof, "exclusivo da sala")) != 0 {
+		t.Fatal("principal viu material da sala")
+	}
+	if len(a.buscar(sp.Token, "exclusivo da sala")) != 1 {
+		t.Fatal("sala não achou o próprio material")
+	}
+}
+
+func TestBuscaOrdemELimite(t *testing.T) {
+	a := novoAmbiente(t)
+	prof := a.login("prof@aulahub.dev")
+	var turmaID string
+	for _, nome := range []string{"Zeta Lote", "Lote Beta", "Lote Alfa", "Lote Ômega", "Lote Delta", "Lote Gama"} {
+		r := a.js("POST", "/turmas", prof, map[string]string{"nome": nome, "periodo": "2026.1"})
+		esperar(t, r, 201)
+		var tt servico.Turma
+		r.json(t, &tt)
+		turmaID = tt.ID
+	}
+	var materiaID string
+	for i := 1; i <= 8; i++ {
+		r := a.js("POST", "/turmas/"+turmaID+"/materias", prof, map[string]string{"nome": fmt.Sprintf("Lote matéria %d", i)})
+		esperar(t, r, 201)
+		var mt servico.Materia
+		r.json(t, &mt)
+		materiaID = mt.ID
+	}
+	for i := 1; i <= 10; i++ {
+		esperar(t, a.multipart("/materias/"+materiaID+"/materiais", prof, map[string]string{"tipo": "OUTRO", "titulo": fmt.Sprintf("Lote material %02d", i)}), 201)
+	}
+
+	rs := a.buscar(prof, "lote")
+	if len(rs) != 20 {
+		t.Fatalf("total: %d", len(rs))
+	}
+	cont := map[string]int{}
+	for _, x := range rs {
+		cont[x.Tipo]++
+	}
+	if cont["TURMA"] != 5 || cont["MATERIA"] != 7 || cont["MATERIAL"] != 8 {
+		t.Fatalf("por grupo: %v", cont)
+	}
+	ordem := []string{"TURMA", "MATERIA", "MATERIAL"}
+	g := 0
+	for _, x := range rs {
+		for g < len(ordem) && ordem[g] != x.Tipo {
+			g++
+		}
+		if g == len(ordem) {
+			t.Fatalf("grupos fora de ordem: %+v", rs)
+		}
+	}
+	// prefixo antes, depois alfabética pt-BR ("Ômega" junto do "O"); "Zeta Lote" só contém
+	want := []string{"Lote Alfa", "Lote Beta", "Lote Delta", "Lote Gama", "Lote Ômega"}
+	for i, w := range want {
+		if rs[i].Titulo != w {
+			t.Fatalf("turmas: %+v", rs[:5])
+		}
+	}
+	if rs[5].Titulo != "Lote matéria 1" || rs[11].Titulo != "Lote matéria 7" || rs[12].Titulo != "Lote material 01" || rs[19].Titulo != "Lote material 08" {
+		t.Fatalf("ordem: %+v", rs)
+	}
+	// "Zeta Lote" aparece quando é o único que casa
+	if rs := a.buscar(prof, "zeta"); len(rs) != 1 || rs[0].Titulo != "Zeta Lote" {
+		t.Fatalf("zeta: %+v", rs)
 	}
 }

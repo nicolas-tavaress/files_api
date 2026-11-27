@@ -10,6 +10,7 @@ import type {
   MateriaDetalhe,
   MateriaInput,
   MaterialInput,
+  ResultadoBusca,
   Papel,
   SalaApresentacao,
   Sessao,
@@ -77,6 +78,8 @@ export interface ApiClient {
     removerAnexo(materialId: string, anexoId: string): Promise<Material>
     baixarAnexo(anexoId: string): Promise<DownloadAnexo>
   }
+  /** Busca global (até 20): turmas, matérias e materiais visíveis. q com pelo menos 2 caracteres. */
+  busca(q: string): Promise<ResultadoBusca[]>
   salas: {
     /** Cria uma sala privada de apresentação (pública: não exige login). */
     criar(): Promise<SalaApresentacao>

@@ -18,6 +18,7 @@ import { Logo } from '../components/Logo'
 import { Modal } from '../components/Modal'
 import { useToast } from '../components/Toast'
 import { Botao, CaixaErro } from '../components/ui'
+import { useTituloPagina } from '../lib/useTituloPagina'
 import { ocultarVLibras } from '../lib/vlibras'
 
 
@@ -25,6 +26,7 @@ export default function Apresentacao() {
   const { sessao, ehDemo, sincronizar } = useAuth()
   const qc = useQueryClient()
   const [token, setToken] = useState<string | null>(() => salaAtivaSalva.ler())
+  useTituloPagina('Modo apresentação')
 
   // Tela projetada: o botão do VLibras cobriria o QR. Quem assiste usa no celular.
   useEffect(() => {

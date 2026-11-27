@@ -14,6 +14,7 @@ import { CartaoConvite } from '../components/turmas/CartaoConvite'
 import { nomesProfessores } from '../components/turmas/CartaoTurma'
 import { ModalTurma } from '../components/turmas/ModalTurma'
 import { Botao, CaixaErro, Carregando, Vazio } from '../components/ui'
+import { useTituloPagina } from '../lib/useTituloPagina'
 
 const IDS_ABAS = ['materias', 'pessoas'] as const
 type IdAba = (typeof IDS_ABAS)[number]
@@ -30,6 +31,9 @@ export default function TurmaDetalhe() {
     queryFn: () => api.turmas.obter(turmaId),
     retry: (n, err) => !(err instanceof ApiError && err.status < 500) && n < 2,
   })
+
+  const naoEncontrada = turma.error instanceof ApiError && turma.error.status === 404
+  useTituloPagina(turma.data?.nome ?? (naoEncontrada ? 'Turma não encontrada' : 'Turma'))
 
   if (turma.isPending) return <Carregando texto="Carregando turma…" />
 

@@ -241,6 +241,8 @@ export function criarClienteHttp(): ApiClient {
       },
     },
 
+    busca: (q) => json(`/busca${query({ q })}`),
+
     salas: {
       async criar() {
         const sala = await json<SalaApresentacao & { chaveApresentador?: string }>('/salas', {
