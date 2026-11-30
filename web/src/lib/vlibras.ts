@@ -2,8 +2,12 @@
 // o texto que a pessoa seleciona na página. Fica só na interface; a API não muda.
 // https://vlibras.gov.br
 
-const SCRIPT = 'https://vlibras.gov.br/app/vlibras-plugin.js'
-const RAIZ = 'https://vlibras.gov.br/app'
+// Direto do jsDelivr, com versão fixa: vlibras.gov.br/app só redireciona (302)
+// para cá, e no Safari (iOS) os ícones do widget, que são máscaras CSS buscadas
+// com CORS, somem quando passam por esse redirect entre domínios (some até o X).
+// Para atualizar o VLibras, troque a versão.
+const RAIZ = 'https://cdn.jsdelivr.net/gh/spbgovbr-vlibras/vlibras-portal@v7.12.3/app'
+const SCRIPT = `${RAIZ}/vlibras-plugin.js`
 
 let carregado = false
 
