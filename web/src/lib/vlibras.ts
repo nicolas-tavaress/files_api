@@ -58,11 +58,19 @@ const SIMBOLOS: [string, string][] = [
 const CSS_IOS =
   'i[style*="--icon"]{-webkit-mask:none!important;mask:none!important;background:none!important;' +
   'display:inline-flex!important;align-items:center;justify-content:center;font:600 1.05em/1 system-ui,sans-serif;color:inherit}' +
-  SIMBOLOS.map(([nome, s]) => {
-    const fim = nome.endsWith('/') ? nome : `${nome}.webp`
-    return `i[style*="/icons/${fim}"]::before{content:"${s}${TEXTO}"}`
-  }).join('') +
-  'i[style*="/icons/subtitle-off.webp"]::before{text-decoration:line-through}'
+  SIMBOLOS.map(([nome, s]) => `${seletor(nome)}{content:"${s}${TEXTO}"}`).join('') +
+  `${seletor('subtitle-off')}{text-decoration:line-through}`
+
+/**
+ * Seletor do ::before do ícone NOME. O WebKit devolve o atributo style escapado
+ * (`url(https\:\/\/…\/icons\/x\.webp)`) e o Chrome não (`…/icons/x.webp`), então
+ * casa os dois formatos.
+ */
+function seletor(nome: string) {
+  const fim = nome.endsWith('/') ? nome : `${nome}.webp`
+  const escapado = `icons/${fim}`.replace(/[/.]/g, (c) => `\\\\${c}`)
+  return `i[style*="/icons/${fim}"]::before,i[style*="${escapado}"]::before`
+}
 
 function ehIOS() {
   return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
