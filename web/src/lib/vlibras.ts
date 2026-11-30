@@ -19,6 +19,7 @@ export function carregarVLibras() {
   s.onload = () => {
     try {
       if (window.VLibras) new window.VLibras.Widget(RAIZ)
+      if (ehIOS()) remendarIconesIOS()
     } catch {
       /* widget indisponível: ignora */
     }
@@ -27,6 +28,58 @@ export function carregarVLibras() {
     carregado = false
   }
   document.body.appendChild(s)
+}
+
+// Contorno para um bug do VLibras v7 no Safari do iOS (acontece também em
+// vlibras.gov.br): os ícones são <i> com `mask-image: var(--icon)` dentro do
+// shadow DOM, e o iOS não desenha essas máscaras. Os botões existem e funcionam,
+// mas ficam invisíveis (inclusive o de fechar). Aqui trocamos a máscara por um
+// símbolo de texto. Remover quando o VLibras corrigir.
+const TEXTO = '\uFE0E' // pede glifo de texto, não emoji colorido
+const SIMBOLOS: [string, string][] = [
+  ['x', '✕'],
+  ['expand', '⤢'],
+  ['collapse', '⤡'],
+  ['shrink', '⤡'],
+  ['menu', '☰'],
+  ['play', '▶'],
+  ['pause', '❚❚'],
+  ['repeat', '↻'],
+  ['skip', '⏭'],
+  ['subtitle', 'CC'],
+  ['subtitle-off', 'CC'],
+  ['settings', '⚙'],
+  ['emotions/', '☺'],
+  ['hands', '✋'],
+  ['help', '?'],
+  ['info', 'i'],
+]
+
+const CSS_IOS =
+  'i[style*="--icon"]{-webkit-mask:none!important;mask:none!important;background:none!important;' +
+  'display:inline-flex!important;align-items:center;justify-content:center;font:600 1.05em/1 system-ui,sans-serif;color:inherit}' +
+  SIMBOLOS.map(([nome, s]) => {
+    const fim = nome.endsWith('/') ? nome : `${nome}.webp`
+    return `i[style*="/icons/${fim}"]::before{content:"${s}${TEXTO}"}`
+  }).join('') +
+  'i[style*="/icons/subtitle-off.webp"]::before{text-decoration:line-through}'
+
+function ehIOS() {
+  return /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+}
+
+/** O app do widget só entra no DOM quando a pessoa toca no botão; espera por ele. */
+function remendarIconesIOS() {
+  const aplicar = () => {
+    const sombra = document.getElementById('vlibras-app-root')?.shadowRoot
+    if (!sombra || sombra.getElementById('aulahub-icones')) return
+    const estilo = document.createElement('style')
+    estilo.id = 'aulahub-icones'
+    estilo.textContent = CSS_IOS
+    sombra.append(estilo)
+  }
+  aplicar()
+  new MutationObserver(aplicar).observe(document.body, { childList: true })
 }
 
 /** Esconde ou mostra o botão do VLibras (ex.: na tela projetada com o QR). */
